@@ -1,0 +1,5 @@
+nitrogen/generated/
+.build/
+.swiftpm/
+# Copied from the repository root when the package is packed.
+LICENSE

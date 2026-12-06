@@ -1,0 +1,12 @@
+{
+  "environment": "bare",
+  "cxxNamespace": ["irohsend"],
+  "apple": {
+    "moduleName": "IrohSend"
+  },
+  "android": {
+    "namespace": ["irohsend"],
+    "cxxLibName": "IrohSend"
+  },
+  "ignorePaths": ["**/node_modules", "**/.build", "**/.swiftpm"]
+}
