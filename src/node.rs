@@ -45,6 +45,10 @@ const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(2);
 /// gone for good, or its user forgot, and half a video shouldn't hold the disk forever.
 const ABANDON_AFTER: Duration = Duration::from_hours(24);
 
+/// How many times a phone tries to tell the other that it cancelled. If none gets through, a receiver learns when it
+/// next asks for the file and the sender refuses.
+const CANCEL_ATTEMPTS: u32 = 3;
+
 /// The most a TXT record's value may hold, less `addrs=`.
 const MAX_ADVERTISED_LENGTH: usize = 249;
 
@@ -262,9 +266,6 @@ impl Shared {
                     let _ = answer.send(false);
                 }
                 transfer.finish(state);
-                if let Some(task) = transfer.task.take() {
-                    task.abort();
-                }
                 let path = (transfer.direction == Direction::Outgoing)
                     .then(|| transfer.path.take())
                     .flatten();
@@ -607,8 +608,7 @@ impl Node {
         let shared = Arc::clone(shared);
         self.runtime.spawn(async move {
             let mut address = shared.peer_address(peer);
-            let target = address.borrow_and_update().clone();
-            if let Ok(connection) = shared.endpoint.connect(target, offer::ALPN).await {
+            if let Some(connection) = send::dial(&shared, &mut address, offer::ALPN, CANCEL_ATTEMPTS).await {
                 let _ = offer::request(&connection, &Request::Cancel { hash }).await;
             }
         });

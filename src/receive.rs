@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use iroh::endpoint::{Connection, ConnectionError};
 use iroh::{EndpointAddr, EndpointId};
 use iroh_blobs::api::blobs::{BlobStatus, ExportMode, ExportOptions};
 use iroh_blobs::api::remote::GetProgressItem;
@@ -31,6 +32,8 @@ enum Fetched {
     Whole,
     /// The link dropped, or never came up: what arrived stays, and the next fetch asks for the rest.
     Cut,
+    /// The sender no longer sends the file to this phone: it was cancelled or given up there while the link was down.
+    Withdrawn,
     /// The sender sent data that didn't match the hash, more than it offered, or nothing at all for it.
     Refused,
 }
@@ -48,6 +51,10 @@ pub(crate) async fn receive(shared: Arc<Shared>, id: String, peer: EndpointId, h
             Fetched::Whole => break,
             Fetched::Refused => {
                 shared.end(&id, State::Failed);
+                return;
+            }
+            Fetched::Withdrawn => {
+                shared.end(&id, State::Cancelled);
                 return;
             }
             Fetched::Cut => shared.pause(&id),
@@ -91,7 +98,7 @@ async fn fetch(
         return Fetched::Cut;
     };
     shared.resume(id, base);
-    let mut items = shared.store.remote().fetch(connection, content).stream();
+    let mut items = shared.store.remote().fetch(connection.clone(), content).stream();
     while let Some(item) = items.next().await {
         match item {
             GetProgressItem::Progress(fetched) => {
@@ -103,29 +110,33 @@ async fn fetch(
                 shared.progress(id, bytes);
             }
             GetProgressItem::Done(_) => return Fetched::Whole,
-            GetProgressItem::Error(error) => {
-                return if is_refusal(&error) {
-                    Fetched::Refused
-                } else {
-                    Fetched::Cut
-                };
-            }
+            GetProgressItem::Error(error) => return failure_of(&error, &connection),
         }
     }
     Fetched::Cut
 }
 
-/// Whether the sender has nothing valid to send: data that doesn't match the hash, or none for it. Anything else is
-/// the link, and worth dialing again.
-fn is_refusal(error: &GetError) -> bool {
-    // The sender checks what it reads from disk against the hash too, and resets the stream when it doesn't match, or
-    // when it isn't sending this phone that file.
-    if error
-        .iroh_error_code()
-        .is_some_and(|code| code == ERR_INTERNAL || code == ERR_PERMISSION)
-    {
-        return true;
+/// How a fetch that went wrong ended. Only a sender with nothing valid to send ends the transfer; anything else is the
+/// link, and worth dialing again.
+fn failure_of(error: &GetError, connection: &Connection) -> Fetched {
+    // A sender that isn't sending this phone the file closes the connection as it comes in, which the error carries
+    // only when it came from reading or writing a stream, and the connection always.
+    let code = error.iroh_error_code().or_else(|| match connection.close_reason() {
+        Some(ConnectionError::ApplicationClosed(close)) => Some(close.error_code),
+        _ => None,
+    });
+    if code == Some(ERR_PERMISSION) {
+        return Fetched::Withdrawn;
     }
+    // The sender checks what it reads from disk against the hash too, and resets the stream when it doesn't match.
+    if code == Some(ERR_INTERNAL) || is_corrupt(error) {
+        return Fetched::Refused;
+    }
+    Fetched::Cut
+}
+
+/// Whether the sender sent data that doesn't match the hash, or none for it.
+fn is_corrupt(error: &GetError) -> bool {
     let GetError::Decode { source, .. } = error else {
         return false;
     };

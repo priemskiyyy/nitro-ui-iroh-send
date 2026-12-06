@@ -9,9 +9,9 @@ use std::ptr;
 use std::time::{Duration, Instant};
 
 use iroh_send_core::{
-    IrohSendNode, IrohSendString, iroh_send_node_accept, iroh_send_node_add_peer, iroh_send_node_create,
-    iroh_send_node_decline, iroh_send_node_destroy, iroh_send_node_id, iroh_send_node_port, iroh_send_node_send,
-    iroh_send_node_transfers, iroh_send_string_free,
+    IrohSendNode, IrohSendString, iroh_send_node_accept, iroh_send_node_add_peer, iroh_send_node_cancel,
+    iroh_send_node_create, iroh_send_node_decline, iroh_send_node_destroy, iroh_send_node_id, iroh_send_node_port,
+    iroh_send_node_send, iroh_send_node_transfers, iroh_send_string_free,
 };
 use serde_json::Value;
 
@@ -89,6 +89,11 @@ impl Node {
     fn decline(&self, id: &str) -> bool {
         // SAFETY: a live node, and a string that outlives the call.
         unsafe { iroh_send_node_decline(self.0, id.as_ptr(), id.len()) }
+    }
+
+    fn cancel(&self, id: &str) -> bool {
+        // SAFETY: a live node, and a string that outlives the call.
+        unsafe { iroh_send_node_cancel(self.0, id.as_ptr(), id.len()) }
     }
 
     fn transfers(&self) -> Vec<Value> {
@@ -604,5 +609,40 @@ fn a_declined_offer_ends_on_both_phones_and_the_sender_lets_its_copy_go() {
 
     receiver.wait_for_state("INCOMING", "DECLINED");
     sender.wait_for_state("OUTGOING", "DECLINED");
+    wait_until_deleted(&copy);
+}
+
+#[test]
+fn a_transfer_the_sender_cancelled_while_the_receiving_app_was_closed_ends_as_cancelled_when_it_opens_again() {
+    let folder = Folder::new("cancelled-while-away");
+    let mut sender = Node::open(&folder.join("sender"));
+    let mut receiver = Node::open(&folder.join("receiver"));
+    sender.meet(&receiver);
+    receiver.meet(&sender);
+    let size = 256 * MEGABYTE;
+    let copy = folder.join("big.bin");
+    write_file(&copy, size);
+
+    let id = sender.send(&receiver, &copy);
+    let offer = receiver.wait_for_state("INCOMING", "OFFERED");
+    assert!(receiver.accept(offer["id"].as_str().expect("an id")));
+    receiver.wait_for("a quarter of the file", |transfer| {
+        transfer["direction"] == "INCOMING" && bytes_of(transfer) >= size / 4
+    });
+    drop(receiver);
+    sender.wait_for_state("OUTGOING", "PAUSED");
+    assert!(sender.cancel(&id));
+    // Closed and opened again, so that the sender's notice of the cancel, which can't reach the receiver, is given up:
+    // the receiver learns of it only from the sender refusing to send the rest.
+    drop(sender);
+    sender = Node::open(&folder.join("sender"));
+    receiver = Node::open(&folder.join("receiver"));
+    receiver.wait_for_state("INCOMING", "PAUSED");
+    receiver.meet(&sender);
+
+    let ended = receiver.wait_for("the transfer ended", |transfer| {
+        transfer["direction"] == "INCOMING" && transfer["state"] != "PAUSED" && transfer["state"] != "TRANSFERRING"
+    });
+    assert_eq!(ended["state"], "CANCELLED", "the receiver says what happened: {ended}");
     wait_until_deleted(&copy);
 }
