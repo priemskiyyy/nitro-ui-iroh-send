@@ -41,7 +41,8 @@ debug = false
 opt-level = 3
 
 [profile.release]
-# Built for size: a transfer's speed is set by the radio and the flash, and BLAKE3's SIMD code is the same either way.
+# Built for size, as every app carries the library. On a Mac, opt-level 3 moves bytes some 10 to 15% faster over
+# loopback; whether a phone's Wi-Fi or its CPU sets the speed is for the phones to show.
 opt-level = "z"
 lto = "fat"
 codegen-units = 1
