@@ -41,6 +41,10 @@ const PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
 /// How long closing waits for the runtime's tasks to stop.
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(2);
 
+/// How long after its acceptance a transfer that hasn't ended is given up, when the app opens next: the other phone is
+/// gone for good, or its user forgot, and half a video shouldn't hold the disk forever.
+const ABANDON_AFTER: Duration = Duration::from_hours(24);
+
 /// The most a TXT record's value may hold, less `addrs=`.
 const MAX_ADVERTISED_LENGTH: usize = 249;
 
@@ -173,14 +177,51 @@ impl Shared {
         self.progressed();
     }
 
-    /// Marks a transfer as moving again, from `bytes` if the caller knows how far it is.
-    pub(crate) fn resume(&self, id: &str, bytes: Option<u64>) {
+    /// Marks a transfer the receiver is fetching again as moving, from `bytes`, what it found on its disk.
+    pub(crate) fn resume(&self, id: &str, bytes: u64) {
         let is_changed = self.update(id, |transfer| {
             if transfer.state != State::Paused {
                 return false;
             }
-            transfer.state = State::Transferring;
-            transfer.progress(bytes.unwrap_or(transfer.bytes));
+            transfer.rebase(bytes);
+            transfer.resume();
+            true
+        });
+        if is_changed == Some(true) {
+            self.changed();
+        }
+    }
+
+    /// The receiver started fetching what it lacks of a file being sent. If another fetch is still being served, its
+    /// link died unnoticed: the receiver was killed, or lost the link, and came back before the idle timeout.
+    pub(crate) fn fetch_started(&self, id: &str) {
+        let is_changed = self.update(id, |transfer| {
+            transfer.fetches += 1;
+            if transfer.state == State::Paused {
+                transfer.resume();
+                return true;
+            }
+            if transfer.state == State::Transferring && transfer.fetches > 1 {
+                transfer.pause();
+                transfer.resume();
+                return true;
+            }
+            false
+        });
+        if is_changed == Some(true) {
+            self.changed();
+        }
+    }
+
+    /// A fetch of a file being sent ended. One that didn't get the whole file pauses the transfer, unless a newer one
+    /// is being served.
+    pub(crate) fn fetch_ended(&self, id: &str, is_completed: bool) {
+        let is_changed = self.update(id, |transfer| {
+            transfer.fetches = transfer.fetches.saturating_sub(1);
+            if is_completed || transfer.fetches > 0 || transfer.state != State::Transferring {
+                return false;
+            }
+            transfer.pause();
             true
         });
         if is_changed == Some(true) {
@@ -194,7 +235,7 @@ impl Shared {
             if transfer.state != State::Transferring {
                 return false;
             }
-            transfer.state = State::Paused;
+            transfer.pause();
             true
         });
         if is_changed == Some(true) {
@@ -260,7 +301,8 @@ impl Shared {
     /// An offer from `peer`: the transfer waits for the user, and the returned answer is theirs.
     pub(crate) fn offered(&self, peer: EndpointId, hash: Hash, file: FileInfo) -> oneshot::Receiver<bool> {
         let (sender, receiver) = oneshot::channel();
-        let mut transfer = Transfer::new(self.next_id(), Direction::Incoming, peer, file, Some(hash));
+        let names = (peer, file.sender.clone());
+        let mut transfer = Transfer::new(self.next_id(), Direction::Incoming, names, file, Some(hash));
         transfer.state = State::Offered;
         transfer.answer = Some(sender);
         self.add(transfer);
@@ -317,6 +359,8 @@ impl Shared {
                     id: transfer.id.clone(),
                     direction: transfer.direction,
                     peer: transfer.peer,
+                    peer_name: transfer.peer_name.clone(),
+                    accepted_at: transfer.accepted_at?,
                     hash: transfer.hash?,
                     file: transfer.file.clone(),
                     path: (transfer.direction == Direction::Outgoing)
@@ -469,9 +513,15 @@ impl Node {
             .spawn(async move { shared.endpoint.network_change().await });
     }
 
-    /// Offers the file at `path` to `peer`, once it's hashed. The node takes the file over, and deletes it once the
-    /// transfer ends.
-    pub(crate) fn send(&self, peer: EndpointId, path: PathBuf, mime_type: String, sender: String) -> String {
+    /// Offers the file at `path` to `peer`, named `peer_name`, once it's hashed. The node takes the file over, and
+    /// deletes it once the transfer ends.
+    pub(crate) fn send(
+        &self,
+        (peer, peer_name): (EndpointId, String),
+        path: PathBuf,
+        mime_type: String,
+        sender: String,
+    ) -> String {
         let shared = &self.shared;
         let id = shared.next_id();
         let name = path
@@ -483,7 +533,7 @@ impl Node {
             mime_type,
             sender,
         };
-        let mut transfer = Transfer::new(id.clone(), Direction::Outgoing, peer, file, None);
+        let mut transfer = Transfer::new(id.clone(), Direction::Outgoing, (peer, peer_name), file, None);
         transfer.path = Some(path.clone());
         let task = self
             .runtime
@@ -604,19 +654,34 @@ impl Node {
     }
 }
 
-/// Picks up the transfers the app was killed in the middle of, and lets go of every other blob in the store.
+/// Picks up the transfers the app was killed in the middle of, gives up those accepted more than a day ago, and lets go
+/// of every other blob in the store.
 fn pick_up(runtime: &Runtime, shared: &Arc<Shared>, records: Vec<Record>) {
     let mut kept = Vec::new();
+    let mut kept_files = Vec::new();
     for record in records {
-        let mut transfer = Transfer::new(record.id, record.direction, record.peer, record.file, Some(record.hash));
-        transfer.start();
-        transfer.state = State::Paused;
+        if SystemTime::now()
+            .duration_since(record.accepted_at)
+            .is_ok_and(|age| age > ABANDON_AFTER)
+        {
+            if let Some(path) = record.path {
+                let _ = fs::remove_file(path);
+            }
+            continue;
+        }
+        let names = (record.peer, record.peer_name);
+        let mut transfer = Transfer::new(record.id, record.direction, names, record.file, Some(record.hash));
+        // Cut by the app closing, which counts as a drop.
+        transfer.resume();
+        transfer.pause();
+        transfer.accepted_at = Some(record.accepted_at);
+        kept_files.extend(record.path.clone());
         transfer.path = record.path;
         // What reached the disk, shown from the first pull rather than once the receiver dials again.
         if transfer.direction == Direction::Incoming
             && let Ok(local) = runtime.block_on(shared.store.remote().local(HashAndFormat::raw(record.hash)))
         {
-            transfer.progress(local.local_bytes());
+            transfer.rebase(local.local_bytes());
         }
         kept.push(tag_name(transfer.direction, &transfer.id));
         if transfer.direction == Direction::Incoming {
@@ -645,6 +710,23 @@ fn pick_up(runtime: &Runtime, shared: &Arc<Shared>, records: Vec<Record>) {
     });
     // Whatever the last run had received and the app didn't take is gone with it.
     let _ = fs::remove_dir_all(shared.folder.join("received"));
+    delete_unsent(&shared.folder.join("outgoing"), &kept_files);
+    // Without the transfers given up.
+    shared.save_records();
+}
+
+/// Deletes what the app put in `folder` to send and never sent, or sent and gave up on: every folder in it but those
+/// that hold a file in `kept`.
+fn delete_unsent(folder: &Path, kept: &[PathBuf]) {
+    let Ok(entries) = fs::read_dir(folder) else {
+        return;
+    };
+    for entry in entries.filter_map(Result::ok) {
+        let path = entry.path();
+        if !kept.iter().any(|file| file.starts_with(&path)) {
+            let _ = fs::remove_dir_all(&path).or_else(|_| fs::remove_file(&path));
+        }
+    }
 }
 
 /// The tag that keeps a transfer's blob in the store, which the next garbage collection deletes once it's gone.

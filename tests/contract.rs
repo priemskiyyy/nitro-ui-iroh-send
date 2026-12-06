@@ -2,8 +2,9 @@
 //! discovery would link two phones, sending files to each other.
 
 use std::fs::{self, File};
-use std::io::{BufWriter, Read, Seek, SeekFrom, Write};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::ptr;
 use std::time::{Duration, Instant};
 
@@ -43,7 +44,10 @@ impl Node {
 
     /// Tells this node where `other` is, as discovery would.
     fn meet(&self, other: &Node) {
-        let (id, address) = (other.id(), other.loopback());
+        self.meet_at(&other.id(), &other.loopback());
+    }
+
+    fn meet_at(&self, id: &str, address: &str) {
         // SAFETY: a live node, and strings that outlive the call.
         let is_added =
             unsafe { iroh_send_node_add_peer(self.0, id.as_ptr(), id.len(), address.as_ptr(), address.len()) };
@@ -51,14 +55,20 @@ impl Node {
     }
 
     fn send(&self, to: &Node, path: &Path) -> String {
-        let (peer, path, mime_type, sender) =
-            (to.id(), path.to_str().expect("a UTF-8 path"), "video/mp4", "Test phone");
+        self.send_to(&to.id(), path)
+    }
+
+    fn send_to(&self, peer: &str, path: &Path) -> String {
+        let (path, mime_type, sender) = (path.to_str().expect("a UTF-8 path"), "video/mp4", "Test phone");
+        let peer_name = "Receiving phone";
         // SAFETY: a live node, and strings that outlive the call.
         let id = take(unsafe {
             iroh_send_node_send(
                 self.0,
                 peer.as_ptr(),
                 peer.len(),
+                peer_name.as_ptr(),
+                peer_name.len(),
                 path.as_ptr(),
                 path.len(),
                 mime_type.as_ptr(),
@@ -153,19 +163,21 @@ impl Drop for Folder {
 
 /// A file of `size` bytes that don't repeat, so that a byte out of place shows.
 fn write_file(path: &Path, size: u64) {
-    let mut writer = BufWriter::new(File::create(path).expect("a file"));
+    let mut file = File::create(path).expect("a file");
     let mut state: u64 = 0x9e37_79b9_7f4a_7c15;
+    let mut buffer = vec![0; 1 << 20];
     let mut written = 0;
     while written < size {
-        state ^= state << 13;
-        state ^= state >> 7;
-        state ^= state << 17;
-        let bytes = state.to_le_bytes();
-        let count = usize::try_from((size - written).min(8)).expect("at most 8");
-        writer.write_all(&bytes[..count]).expect("written");
-        written += 8;
+        for word in buffer.as_chunks_mut::<8>().0 {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            *word = state.to_le_bytes();
+        }
+        let count = usize::try_from((size - written).min(1 << 20)).expect("at most a megabyte");
+        file.write_all(&buffer[..count]).expect("written");
+        written += 1 << 20;
     }
-    writer.flush().expect("flushed");
 }
 
 fn same_contents(first: &Path, second: &Path) -> bool {
@@ -209,6 +221,43 @@ fn bytes_of(transfer: &Value) -> u64 {
     transfer["bytes"].as_u64().expect("bytes")
 }
 
+fn number_of(transfer: &Value, key: &str) -> u64 {
+    transfer[key]
+        .as_u64()
+        .unwrap_or_else(|| panic!("a number at {key}: {transfer}"))
+}
+
+/// Moves the acceptance of every transfer the node in `folder` wrote down back by `age`, as if that long had passed
+/// since: a test can't wait a day.
+fn backdate_records(folder: &Path, age: Duration) {
+    let path = folder.join("transfers.json");
+    let mut records: Value = serde_json::from_slice(&fs::read(&path).expect("records")).expect("JSON");
+    for record in records.as_array_mut().expect("an array") {
+        let seconds = &mut record["acceptedAt"]["secs_since_epoch"];
+        *seconds = Value::from(seconds.as_u64().expect("seconds") - age.as_secs());
+    }
+    fs::write(&path, serde_json::to_vec(&records).expect("JSON")).expect("written");
+}
+
+/// Waits for garbage collection to delete every blob in the store of the node in `folder`.
+fn wait_until_store_is_empty(folder: &Path) {
+    let data = folder.join("blobs/data");
+    let deadline = Instant::now() + STEP_TIMEOUT;
+    loop {
+        let left: Vec<_> = fs::read_dir(&data)
+            .map(|entries| entries.filter_map(Result::ok).map(|entry| entry.file_name()).collect())
+            .unwrap_or_default();
+        if left.is_empty() {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "timed out waiting for the store to empty: {left:?}"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
 #[test]
 fn a_file_arrives_whole_and_the_sender_lets_its_copy_go() {
     let folder = Folder::new("whole");
@@ -225,7 +274,16 @@ fn a_file_arrives_whole_and_the_sender_lets_its_copy_go() {
     assert_eq!(offer["name"], "clip.mp4");
     assert_eq!(offer["size"], 24 * MEGABYTE + 5);
     assert_eq!(offer["sender"], "Test phone");
+    assert_eq!(
+        offer["peerName"], "Test phone",
+        "the receiver knows the sender by the name it sent"
+    );
     assert_eq!(offer["mimeType"], "video/mp4");
+    let sent = sender.wait_for_state("OUTGOING", "OFFERED");
+    assert_eq!(
+        sent["peerName"], "Receiving phone",
+        "the sender knows the receiver by the name discovery found"
+    );
     assert!(receiver.accept(offer["id"].as_str().expect("an id")));
 
     let arrived = receiver.wait_for_state("INCOMING", "DONE");
@@ -278,7 +336,168 @@ fn a_transfer_picks_up_where_it_stopped_after_the_receiving_app_is_closed_halfwa
         &original,
         Path::new(arrived["path"].as_str().expect("a path"))
     ));
+    assert_eq!(number_of(&arrived, "drops"), 1, "closing the app counts as a drop");
+    assert_eq!(
+        number_of(&arrived, "movedBytes"),
+        size - kept,
+        "what was on the disk already doesn't count as moved, or the speed would come out too high"
+    );
     sender.wait_for_state("OUTGOING", "DONE");
+}
+
+#[test]
+fn the_time_a_transfer_was_paused_counts_in_neither_its_time_nor_its_speed() {
+    let folder = Folder::new("paused-time");
+    let mut sender = Node::open(&folder.join("sender"));
+    let receiver = Node::open(&folder.join("receiver"));
+    sender.meet(&receiver);
+    receiver.meet(&sender);
+    let size = 256 * MEGABYTE;
+    let copy = folder.join("big.bin");
+    write_file(&copy, size);
+
+    sender.send(&receiver, &copy);
+    let offer = receiver.wait_for_state("INCOMING", "OFFERED");
+    let accepted_at = Instant::now();
+    assert!(receiver.accept(offer["id"].as_str().expect("an id")));
+    receiver.wait_for("a quarter of the file", |transfer| {
+        transfer["direction"] == "INCOMING" && bytes_of(transfer) >= size / 4
+    });
+    drop(sender);
+    receiver.wait_for_state("INCOMING", "PAUSED");
+    let pause = Duration::from_secs(2);
+    std::thread::sleep(pause);
+    sender = Node::open(&folder.join("sender"));
+    sender.meet(&receiver);
+    receiver.meet(&sender);
+
+    let arrived = receiver.wait_for_state("INCOMING", "DONE");
+    let elapsed = accepted_at.elapsed();
+    let moving = Duration::from_millis(number_of(&arrived, "movingMilliseconds"));
+    assert!(
+        moving + pause <= elapsed,
+        "the pause isn't counted: {moving:?} moving in {elapsed:?}"
+    );
+    assert_eq!(number_of(&arrived, "drops"), 1);
+}
+
+/// Where the receiving phone of the next test, in a process of its own, finds its folder and the sender.
+const RECEIVER_FOLDER: &str = "IROH_SEND_RECEIVER_FOLDER";
+const SENDER_ID: &str = "IROH_SEND_SENDER_ID";
+const SENDER_ADDRESS: &str = "IROH_SEND_SENDER_ADDRESS";
+
+#[test]
+fn a_receiver_killed_and_back_before_the_sender_noticed_counts_as_a_drop_and_its_absence_as_no_time() {
+    let folder = Folder::new("receiver-killed");
+    let sender = Node::open(&folder.join("sender"));
+    let receiver_folder = folder.join("receiver");
+    // A process of its own, so that it dies as an app the system kills does, without closing its connections: the
+    // sender hears nothing until the idle timeout, seconds later.
+    let mut receiver_process = Command::new(std::env::current_exe().expect("the test binary"))
+        .args(["receiving_phone", "--exact", "--ignored", "--nocapture"])
+        .env(RECEIVER_FOLDER, &receiver_folder)
+        .env(SENDER_ID, sender.id())
+        .env(SENDER_ADDRESS, sender.loopback())
+        .stdout(Stdio::null())
+        .spawn()
+        .expect("the receiving phone starts");
+    let address_file = receiver_folder.join("address");
+    let deadline = Instant::now() + STEP_TIMEOUT;
+    let (id, address) = loop {
+        if let Some((id, address)) = fs::read_to_string(&address_file).ok().and_then(|text| {
+            text.split_once(' ')
+                .map(|(id, address)| (id.to_owned(), address.to_owned()))
+        }) {
+            break (id, address);
+        }
+        assert!(Instant::now() < deadline, "the receiving phone never said where it is");
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    sender.meet_at(&id, &address);
+    let size = 1024 * MEGABYTE;
+    let copy = folder.join("big.bin");
+    write_file(&copy, size);
+
+    sender.send_to(&id, &copy);
+    sender.wait_for_state("OUTGOING", "TRANSFERRING");
+    let accepted_at = Instant::now();
+    sender.wait_for("a quarter of the file", |transfer| bytes_of(transfer) >= size / 4);
+    receiver_process.kill().expect("killed");
+    receiver_process.wait().expect("ended");
+    let absence = Duration::from_secs(2);
+    std::thread::sleep(absence);
+    let receiver = Node::open(&receiver_folder);
+    receiver.meet(&sender);
+    sender.meet(&receiver);
+
+    // The old link dies unnoticed for a few seconds more, while the new one carries the rest.
+    let done = sender.wait_for("the file sent, never paused meanwhile", |transfer| {
+        assert_ne!(
+            transfer["state"], "PAUSED",
+            "the old link's end doesn't pause the new one: {transfer}"
+        );
+        transfer["state"] == "DONE"
+    });
+    let elapsed = accepted_at.elapsed();
+    let moving = Duration::from_millis(number_of(&done, "movingMilliseconds"));
+    assert_eq!(number_of(&done, "drops"), 1, "the sender counts the drop it never saw");
+    assert!(
+        moving + absence <= elapsed,
+        "the receiver's absence isn't counted as moving: {moving:?} moving in {elapsed:?}"
+    );
+}
+
+/// The receiving phone of the test above, in a process of its own, which that test kills.
+#[test]
+#[ignore = "run by a_receiver_killed_and_back_before_the_sender_noticed_counts_as_a_drop_and_its_absence_as_no_time"]
+fn receiving_phone() {
+    let (Ok(folder), Ok(sender_id), Ok(sender_address)) = (
+        std::env::var(RECEIVER_FOLDER),
+        std::env::var(SENDER_ID),
+        std::env::var(SENDER_ADDRESS),
+    ) else {
+        return;
+    };
+    let receiver = Node::open(Path::new(&folder));
+    receiver.meet_at(&sender_id, &sender_address);
+    let address = format!("{} {}", receiver.id(), receiver.loopback());
+    let temporary = Path::new(&folder).join("address.tmp");
+    fs::write(&temporary, address).expect("written");
+    fs::rename(&temporary, Path::new(&folder).join("address")).expect("renamed");
+    let offer = receiver.wait_for_state("INCOMING", "OFFERED");
+    assert!(receiver.accept(offer["id"].as_str().expect("an id")));
+    loop {
+        std::thread::sleep(Duration::from_secs(1));
+    }
+}
+
+#[test]
+fn a_transfer_left_unfinished_for_a_day_is_given_up_and_its_data_deleted() {
+    let folder = Folder::new("abandoned");
+    let (sender_folder, receiver_folder) = (folder.join("sender"), folder.join("receiver"));
+    let (sender, receiver) = (Node::open(&sender_folder), Node::open(&receiver_folder));
+    sender.meet(&receiver);
+    receiver.meet(&sender);
+    let size = 256 * MEGABYTE;
+    let copy = folder.join("big.bin");
+    write_file(&copy, size);
+
+    sender.send(&receiver, &copy);
+    let offer = receiver.wait_for_state("INCOMING", "OFFERED");
+    assert!(receiver.accept(offer["id"].as_str().expect("an id")));
+    receiver.wait_for("a quarter of the file", |transfer| {
+        transfer["direction"] == "INCOMING" && bytes_of(transfer) >= size / 4
+    });
+    drop((sender, receiver));
+    let a_day_and_more = Duration::from_hours(25);
+    backdate_records(&sender_folder, a_day_and_more);
+    backdate_records(&receiver_folder, a_day_and_more);
+
+    let (sender, receiver) = (Node::open(&sender_folder), Node::open(&receiver_folder));
+    assert!(sender.transfers().is_empty(), "the sender gave up");
+    assert!(receiver.transfers().is_empty(), "the receiver gave up");
+    assert!(!copy.exists(), "the sender deleted its copy");
+    wait_until_store_is_empty(&receiver_folder);
 }
 
 #[test]
@@ -291,8 +510,14 @@ fn a_transfer_picks_up_where_it_stopped_after_the_sending_app_is_closed_halfway(
     let size = 512 * MEGABYTE;
     let original = folder.join("original.bin");
     write_file(&original, size);
-    let copy = folder.join("big.bin");
+    // Where the app puts what it picks, which the node cleans up after.
+    let picked = folder.join("sender/outgoing/sent");
+    fs::create_dir_all(&picked).expect("a folder");
+    let copy = picked.join("big.bin");
     fs::copy(&original, &copy).expect("copied");
+    let unsent = folder.join("sender/outgoing/unsent");
+    fs::create_dir_all(&unsent).expect("a folder");
+    write_file(&unsent.join("never-sent.mov"), MEGABYTE);
 
     sender.send(&receiver, &copy);
     let offer = receiver.wait_for_state("INCOMING", "OFFERED");
@@ -310,6 +535,10 @@ fn a_transfer_picks_up_where_it_stopped_after_the_sending_app_is_closed_halfway(
     sender = Node::open(&folder.join("sender"));
     let picked_up = sender.wait_for("the transfer picked up", |transfer| transfer["direction"] == "OUTGOING");
     assert_eq!(picked_up["state"], "PAUSED");
+    assert!(
+        !unsent.exists(),
+        "a file picked and never sent is gone once the app opens again"
+    );
     sender.meet(&receiver);
     // The sender may come back on another port, and discovery says so.
     receiver.meet(&sender);

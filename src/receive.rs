@@ -85,12 +85,12 @@ async fn fetch(
         return Fetched::Whole;
     }
     let base = local.local_bytes();
-    shared.update(id, |transfer| transfer.progress(base));
+    shared.update(id, |transfer| transfer.rebase(base));
     let target = address.borrow_and_update().clone();
     let Ok(Ok(connection)) = timeout(DIAL_TIMEOUT, shared.endpoint.connect(target, iroh_blobs::ALPN)).await else {
         return Fetched::Cut;
     };
-    shared.resume(id, Some(base));
+    shared.resume(id, base);
     let mut items = shared.store.remote().fetch(connection, content).stream();
     while let Some(item) = items.next().await {
         match item {

@@ -54,17 +54,21 @@ pub(crate) async fn watch(shared: Arc<Shared>, mut messages: mpsc::Receiver<Prov
 
 /// Follows one fetch of a file being sent: its progress, and whether it was cut.
 async fn follow(shared: Arc<Shared>, id: String, mut updates: irpc::channel::mpsc::Receiver<RequestUpdate>) {
+    let mut is_started = false;
     let mut is_completed = false;
     while let Ok(Some(update)) = updates.recv().await {
         match update {
-            RequestUpdate::Started(_) => shared.resume(&id, None),
+            RequestUpdate::Started(_) => {
+                is_started = true;
+                shared.fetch_started(&id);
+            }
             RequestUpdate::Progress(progress) => shared.progress(&id, progress.end_offset),
+            // A completed fetch ends with the receiver saying it has the whole file, which ends the transfer.
             RequestUpdate::Completed(_) => is_completed = true,
             RequestUpdate::Aborted(_) => {}
         }
     }
-    // A completed fetch ends with the receiver saying it has the whole file, which ends the transfer.
-    if !is_completed {
-        shared.pause(&id);
+    if is_started {
+        shared.fetch_ended(&id, is_completed);
     }
 }

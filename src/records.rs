@@ -4,6 +4,7 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use iroh::EndpointId;
 use iroh_blobs::Hash;
@@ -18,6 +19,8 @@ pub(crate) struct Record {
     pub(crate) id: String,
     pub(crate) direction: Direction,
     pub(crate) peer: EndpointId,
+    pub(crate) peer_name: String,
+    pub(crate) accepted_at: SystemTime,
     pub(crate) hash: Hash,
     pub(crate) file: FileInfo,
     /// The sender's own copy of the file.

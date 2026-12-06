@@ -74,12 +74,14 @@ bool iroh_send_node_add_peer(const IrohSendNode *_Nonnull node, const uint8_t *_
 /// another Wi-Fi, so that it checks its sockets and addresses now rather than on its own schedule.
 void iroh_send_node_network_changed(const IrohSendNode *_Nonnull node);
 
-/// Offers the file at path to the phone peer, under the file's name, as mime_type, from the phone named sender. The
-/// file is hashed where it is first, then offered; the other phone fetches it once its user accepts. The node takes
-/// the file over: leave it unchanged, and the node deletes it once the transfer ends. Returns the transfer's id, or an
-/// empty string, changing nothing, if a string isn't UTF-8, the path isn't absolute or the id doesn't parse.
+/// Offers the file at path to the phone peer, named peer_name, under the file's name, as mime_type, from the phone
+/// named sender. The file is hashed where it is first, then offered; the other phone fetches it once its user accepts.
+/// The node takes the file over: leave it unchanged, and the node deletes it once the transfer ends. Returns the
+/// transfer's id, or an empty string, changing nothing, if a string isn't UTF-8, the path isn't absolute or the id
+/// doesn't parse.
 IrohSendString iroh_send_node_send(const IrohSendNode *_Nonnull node, const uint8_t *_Nullable peer,
-                                   size_t peer_length, const uint8_t *_Nullable path, size_t path_length,
+                                   size_t peer_length, const uint8_t *_Nullable peer_name, size_t peer_name_length,
+                                   const uint8_t *_Nullable path, size_t path_length,
                                    const uint8_t *_Nullable mime_type, size_t mime_type_length,
                                    const uint8_t *_Nullable sender, size_t sender_length);
 
@@ -98,9 +100,11 @@ bool iroh_send_node_cancel(const IrohSendNode *_Nonnull node, const uint8_t *_Nu
 /// put it. Returns false if there's no such transfer, or it isn't over.
 bool iroh_send_node_forget(const IrohSendNode *_Nonnull node, const uint8_t *_Nullable id, size_t id_length);
 
-/// Every transfer, the newest first, as a JSON array of {"id", "direction", "peer", "name", "size", "mimeType",
-/// "sender", "state", "bytes", "bytesPerSecond", "path", "milliseconds"}. The listener isn't told of another change
-/// until this is called.
+/// Every transfer, the newest first, as a JSON array of {"id", "direction", "peer", "peerName", "name", "size",
+/// "mimeType", "sender", "state", "bytes", "bytesPerSecond", "path", "movingMilliseconds", "movedBytes", "drops"}.
+/// movingMilliseconds and movedBytes count only while bytes move, since the node opened, so a pause doesn't slow the
+/// average, and what was on the disk already doesn't speed it up. The listener isn't told of another change until
+/// this is called.
 IrohSendString iroh_send_node_transfers(const IrohSendNode *_Nonnull node);
 
 /// Frees a string a node returned.

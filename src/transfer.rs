@@ -2,7 +2,7 @@
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use iroh::EndpointId;
 use iroh_blobs::Hash;
@@ -66,6 +66,8 @@ pub(crate) struct Transfer {
     pub(crate) id: String,
     pub(crate) direction: Direction,
     pub(crate) peer: EndpointId,
+    /// The other phone's name: the sender's own, or the receiver's, as discovery found it.
+    pub(crate) peer_name: String,
     pub(crate) file: FileInfo,
     /// Known once the sender has hashed the file.
     pub(crate) hash: Option<Hash>,
@@ -79,18 +81,35 @@ pub(crate) struct Transfer {
     pub(crate) answer: Option<oneshot::Sender<bool>>,
     /// The task that sends the offer or receives the file, stopped when the transfer is cancelled.
     pub(crate) task: Option<AbortHandle>,
-    /// When the file started moving, from the offer's acceptance.
-    started: Option<Instant>,
-    /// How long the file took, from acceptance to the last byte, pauses included.
-    pub(crate) duration: Option<Duration>,
+    /// When the offer was accepted, which a transfer is given up a day after, if it hasn't ended.
+    pub(crate) accepted_at: Option<SystemTime>,
+    /// Since when bytes have been moving, while they are.
+    moving_since: Option<Instant>,
+    /// When bytes last moved, where the moving time stops at a drop: a link that dies is noticed only seconds later.
+    last_moved_at: Option<Instant>,
+    /// How many fetches of the file are being served, on the sender. More than one means links died unnoticed.
+    pub(crate) fetches: u32,
+    /// How long bytes moved before `moving_since`, pauses left out, since the node opened.
+    moving_time: Duration,
+    /// Bytes that crossed the link since the node opened, not counting what was on the disk already.
+    moved: u64,
+    /// How many times the link dropped, or the app closed, while bytes were moving.
+    drops: u32,
 }
 
 impl Transfer {
-    pub(crate) fn new(id: String, direction: Direction, peer: EndpointId, file: FileInfo, hash: Option<Hash>) -> Self {
+    pub(crate) fn new(
+        id: String,
+        direction: Direction,
+        (peer, peer_name): (EndpointId, String),
+        file: FileInfo,
+        hash: Option<Hash>,
+    ) -> Self {
         Self {
             id,
             direction,
             peer,
+            peer_name,
             file,
             hash,
             state: State::Preparing,
@@ -99,30 +118,66 @@ impl Transfer {
             path: None,
             answer: None,
             task: None,
-            started: None,
-            duration: None,
+            accepted_at: None,
+            moving_since: None,
+            last_moved_at: None,
+            fetches: 0,
+            moving_time: Duration::ZERO,
+            moved: 0,
+            drops: 0,
         }
     }
 
+    /// The offer was accepted, and bytes start moving.
     pub(crate) fn start(&mut self) {
+        self.accepted_at = Some(SystemTime::now());
+        self.resume();
+    }
+
+    /// Bytes move again, from wherever `bytes` says.
+    pub(crate) fn resume(&mut self) {
         self.state = State::Transferring;
-        self.started = Some(Instant::now());
+        self.moving_since = Some(Instant::now());
         self.samples.clear();
     }
 
+    /// The link dropped, or the app closed: what moved stays, and the time until bytes move again isn't counted.
+    pub(crate) fn pause(&mut self) {
+        self.stop_moving();
+        self.state = State::Paused;
+        self.drops += 1;
+    }
+
     pub(crate) fn finish(&mut self, state: State) {
+        self.stop_moving();
         self.state = state;
         if state == State::Done {
             self.bytes = self.file.size;
-            self.duration = self.started.map(|started| started.elapsed());
         }
         if let Some(task) = self.task.take() {
             task.abort();
         }
     }
 
+    fn stop_moving(&mut self) {
+        if let Some(since) = self.moving_since.take() {
+            let until = self.last_moved_at.filter(|moved| *moved > since).unwrap_or(since);
+            self.moving_time += until - since;
+        }
+    }
+
+    /// Sets how far the transfer is without counting the bytes as moved: what the receiver found on its disk.
+    pub(crate) fn rebase(&mut self, bytes: u64) {
+        self.bytes = bytes;
+        self.samples.clear();
+    }
+
     /// Records how many bytes are done, for the speed too.
     pub(crate) fn progress(&mut self, bytes: u64) {
+        if self.state == State::Transferring && bytes > self.bytes {
+            self.moved += bytes - self.bytes;
+            self.last_moved_at = Some(Instant::now());
+        }
         self.bytes = bytes;
         let now = Instant::now();
         self.samples.push_back((now, bytes));
@@ -164,6 +219,7 @@ impl Transfer {
             id: &self.id,
             direction: self.direction,
             peer: self.peer.to_string(),
+            peer_name: &self.peer_name,
             file: &self.file,
             state: self.state,
             bytes: self.bytes,
@@ -174,10 +230,14 @@ impl Transfer {
                 .as_ref()
                 .filter(|_| self.direction == Direction::Incoming)
                 .map(|path| path.to_string_lossy().into_owned()),
-            milliseconds: self
-                .duration
-                .map(|duration| u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)),
+            moving_milliseconds: u64::try_from(self.moving_time().as_millis()).unwrap_or(u64::MAX),
+            moved_bytes: self.moved,
+            drops: self.drops,
         }
+    }
+
+    fn moving_time(&self) -> Duration {
+        self.moving_time + self.moving_since.map_or(Duration::ZERO, |since| since.elapsed())
     }
 }
 
@@ -188,11 +248,16 @@ pub(crate) struct Snapshot<'a> {
     id: &'a str,
     direction: Direction,
     peer: String,
+    peer_name: &'a str,
     #[serde(flatten)]
     file: &'a FileInfo,
     state: State,
     bytes: u64,
     bytes_per_second: u64,
     path: Option<String>,
-    milliseconds: Option<u64>,
+    /// How long bytes moved, pauses left out, since the node opened.
+    moving_milliseconds: u64,
+    /// Bytes that crossed the link since the node opened: with `moving_milliseconds`, the average speed.
+    moved_bytes: u64,
+    drops: u32,
 }

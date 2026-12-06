@@ -189,8 +189,8 @@ pub unsafe extern "C" fn iroh_send_node_network_changed(node: *const IrohSendNod
     node.network_changed();
 }
 
-/// Offers the file at `path` to the phone `peer`, under the file's name, as `mime_type`, from the phone named
-/// `sender`. The file is hashed where it is first, then offered; the other phone fetches it once its user accepts.
+/// Offers the file at `path` to the phone `peer`, named `peer_name`, under the file's name, as `mime_type`, from the
+/// phone named `sender`. The file is hashed where it is first, then offered; the other phone fetches it once its user accepts.
 /// The node takes the file over: leave it unchanged, and the node deletes it once the transfer ends. Returns the
 /// transfer's id, or an empty string, changing nothing, if a string isn't UTF-8, the path isn't absolute or the id
 /// doesn't parse.
@@ -204,6 +204,8 @@ pub unsafe extern "C" fn iroh_send_node_send(
     node: *const IrohSendNode,
     peer: *const u8,
     peer_length: usize,
+    peer_name: *const u8,
+    peer_name_length: usize,
     path: *const u8,
     path_length: usize,
     mime_type: *const u8,
@@ -214,8 +216,10 @@ pub unsafe extern "C" fn iroh_send_node_send(
     // SAFETY: the caller promises a live node.
     let IrohSendNode(node) = unsafe { &*node };
     // SAFETY: the caller promises each pointer points to its length in bytes.
-    let (Some(peer), Some(path), Some(mime_type), Some(sender)) = (
+    let (Some(peer), Some(peer_name), Some(path), Some(mime_type), Some(sender)) = (
         unsafe { str_or_none(peer, peer_length) },
+        // SAFETY: as above.
+        unsafe { str_or_none(peer_name, peer_name_length) },
         // SAFETY: as above.
         unsafe { str_or_none(path, path_length) },
         // SAFETY: as above.
@@ -231,7 +235,12 @@ pub unsafe extern "C" fn iroh_send_node_send(
     if !path.is_absolute() {
         return IrohSendString::new(String::new());
     }
-    IrohSendString::new(node.send(peer, path, mime_type.to_owned(), sender.to_owned()))
+    IrohSendString::new(node.send(
+        (peer, peer_name.to_owned()),
+        path,
+        mime_type.to_owned(),
+        sender.to_owned(),
+    ))
 }
 
 /// Accepts the offer `id`: tells the sender, and starts fetching the file into the store, then moves it to a folder
