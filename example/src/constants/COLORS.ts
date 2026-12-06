@@ -7,6 +7,7 @@ export const COLORS = {
   ACCENT: "#2f6fde",
   ACCENT_SOFT: "#e6eefc",
   DONE: "#2f9e6b",
-  WARNING: "#c9772b",
+  PAUSED: "#c9772b",
+  FAILED: "#b4443c",
   WHITE: "#ffffff",
 };
