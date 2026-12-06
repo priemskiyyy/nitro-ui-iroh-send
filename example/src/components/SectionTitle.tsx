@@ -1,7 +1,7 @@
 import type React from "react";
 import { Text } from "nitro-ui-renderer";
 
-import { COLORS } from "constants/COLORS";
+import { useColors } from "hooks/useColors";
 
 type SectionTitleProps = {
   title: string;
@@ -9,10 +9,14 @@ type SectionTitleProps = {
 
 const SectionTitle: React.FunctionComponent<SectionTitleProps> = ({
   title,
-}) => (
-  <Text fontSize={13} fontWeight="semibold" color={COLORS.INK_SOFT}>
-    {title}
-  </Text>
-);
+}) => {
+  const colors = useColors();
+
+  return (
+    <Text fontSize={13} fontWeight="semibold" color={colors.INK_SOFT}>
+      {title}
+    </Text>
+  );
+};
 
 export default SectionTitle;

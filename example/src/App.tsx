@@ -20,12 +20,13 @@ import PhoneAvatar from "components/PhoneAvatar";
 import SectionTitle from "components/SectionTitle";
 import SendChooser from "components/SendChooser";
 import TransferRow from "components/TransferRow";
-import { COLORS } from "constants/COLORS";
 import { NODE } from "constants/NODE";
 import { TEST_FILE_MEGABYTES } from "constants/TEST_FILE_MEGABYTES";
 import { useAutoSave } from "hooks/useAutoSave";
+import { useColors } from "hooks/useColors";
 
 const App: React.FunctionComponent = () => {
+  const colors = useColors();
   const insets = useSafeAreaInsets();
   const phones = useObserved(NODE.phones);
   const transfers = useObserved(NODE.transfers);
@@ -71,13 +72,13 @@ const App: React.FunctionComponent = () => {
   return (
     <View
       layout={{ flex: 1, paddingTop: insets.top + 8, paddingHorizontal: 16 }}
-      style={{ background: COLORS.BACKGROUND }}
+      style={{ background: colors.BACKGROUND }}
     >
       <ScrollView layout={{ flex: 1 }}>
         <ScrollViewContent
           layout={{ gap: 14, paddingBottom: insets.bottom + 16 }}
         >
-          <Text fontSize={32} fontWeight="bold" color={COLORS.INK}>
+          <Text fontSize={32} fontWeight="bold" color={colors.INK}>
             Send
           </Text>
           <NameEditor name={name} onRename={rename} />
@@ -92,7 +93,7 @@ const App: React.FunctionComponent = () => {
           />
           <SectionTitle title="NEARBY" />
           {phones.length === 0 ? (
-            <Text fontSize={15} color={COLORS.INK_SOFT}>
+            <Text fontSize={15} color={colors.INK_SOFT}>
               Looking for phones with this app open, on the same Wi-Fi or
               hotspot…
             </Text>

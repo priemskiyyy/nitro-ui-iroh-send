@@ -1,6 +1,8 @@
 import type React from "react";
 import { View } from "nitro-ui-renderer";
 
+import { useColors } from "hooks/useColors";
+
 type ProgressBarProps = {
   /** From 0 to 1. */
   progress: number;
@@ -11,12 +13,13 @@ const ProgressBar: React.FunctionComponent<ProgressBarProps> = ({
   progress,
   color,
 }) => {
+  const colors = useColors();
   const done = Math.min(Math.max(progress, 0), 1);
 
   return (
     <View
       layout={{ height: 6, flexDirection: "row" }}
-      style={{ background: "#e3e6eb", cornerRadius: 3 }}
+      style={{ background: colors.LINE, cornerRadius: 3 }}
     >
       <View
         layout={{ flex: done }}

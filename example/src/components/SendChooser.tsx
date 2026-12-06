@@ -3,8 +3,8 @@ import type { PickedFile, PickKind } from "nitro-ui-iroh-send";
 import { Text, View } from "nitro-ui-renderer";
 
 import Button from "components/Button";
-import { COLORS } from "constants/COLORS";
 import { TEST_FILE_MEGABYTES } from "constants/TEST_FILE_MEGABYTES";
+import { useColors } from "hooks/useColors";
 import { useTapGesture } from "hooks/useTapGesture";
 import { fileName } from "utils/fileName";
 
@@ -22,6 +22,7 @@ const SendChooser: React.FunctionComponent<SendChooserProps> = ({
   onTestFile,
   onClear,
 }) => {
+  const colors = useColors();
   const clear = useTapGesture(onClear);
 
   return picked === undefined ? (
@@ -54,18 +55,18 @@ const SendChooser: React.FunctionComponent<SendChooserProps> = ({
         gap: 12,
         padding: 14,
       }}
-      style={{ background: COLORS.ACCENT_SOFT, cornerRadius: 14 }}
+      style={{ background: colors.ACCENT_SOFT, cornerRadius: 14 }}
     >
       <View layout={{ flex: 1, gap: 2 }}>
         <Text
           fontSize={16}
           fontWeight="semibold"
-          color={COLORS.INK}
+          color={colors.INK}
           numberOfLines={1}
         >
           {fileName(picked.path)}
         </Text>
-        <Text fontSize={13} color={COLORS.INK_SOFT}>
+        <Text fontSize={13} color={colors.INK_SOFT}>
           Tap a phone to send it
         </Text>
       </View>
@@ -74,7 +75,7 @@ const SendChooser: React.FunctionComponent<SendChooserProps> = ({
         layout={{ width: 36, height: 36, justifyContent: "center" }}
         gestureRecognizers={clear}
       >
-        <Text fontSize={24} textAlign="center" color={COLORS.INK_SOFT}>
+        <Text fontSize={24} textAlign="center" color={colors.INK_SOFT}>
           ×
         </Text>
       </View>

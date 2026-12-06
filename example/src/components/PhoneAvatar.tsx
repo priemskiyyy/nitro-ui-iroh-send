@@ -2,7 +2,7 @@ import type React from "react";
 import type { Phone } from "nitro-ui-iroh-send";
 import { Text, View } from "nitro-ui-renderer";
 
-import { COLORS } from "constants/COLORS";
+import { useColors } from "hooks/useColors";
 import { useTapGesture } from "hooks/useTapGesture";
 import { avatarColorOf } from "utils/avatarColorOf";
 import { initialOf } from "utils/initialOf";
@@ -20,6 +20,7 @@ const PhoneAvatar: React.FunctionComponent<PhoneAvatarProps> = ({
   isReady,
   onTap,
 }) => {
+  const colors = useColors();
   const tap = useTapGesture(() => {
     onTap(phone);
   });
@@ -41,17 +42,17 @@ const PhoneAvatar: React.FunctionComponent<PhoneAvatarProps> = ({
         style={{
           background: avatarColorOf(phone.id),
           cornerRadius: 34,
-          borderColor: isReady ? COLORS.ACCENT : COLORS.BACKGROUND,
+          borderColor: isReady ? colors.ACCENT : colors.BACKGROUND,
         }}
       >
-        <Text fontSize={28} fontWeight="semibold" color={COLORS.WHITE}>
+        <Text fontSize={28} fontWeight="semibold" color={colors.WHITE}>
           {initialOf(name)}
         </Text>
       </View>
       <Text
         fontSize={13}
         fontWeight="medium"
-        color={COLORS.INK}
+        color={colors.INK}
         textAlign="center"
         numberOfLines={2}
       >

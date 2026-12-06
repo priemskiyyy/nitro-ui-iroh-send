@@ -1,8 +1,9 @@
 import type React from "react";
 import { Text, View } from "nitro-ui-renderer";
 
-import { COLORS } from "constants/COLORS";
+import { useColors } from "hooks/useColors";
 import { useTapGesture } from "hooks/useTapGesture";
+import type { Palette } from "types/Palette";
 import { assertUnreachable } from "utils/assertUnreachable";
 
 type Tone = "PRIMARY" | "PLAIN";
@@ -18,8 +19,9 @@ const Button: React.FunctionComponent<ButtonProps> = ({
   tone,
   onTap,
 }) => {
+  const colors = useColors();
   const tap = useTapGesture(onTap);
-  const colors = colorsOf(tone);
+  const { background, text } = colorsOf(tone, colors);
 
   return (
     <View
@@ -29,22 +31,22 @@ const Button: React.FunctionComponent<ButtonProps> = ({
         paddingVertical: 11,
         paddingHorizontal: 12,
       }}
-      style={{ background: colors.background, cornerRadius: 12 }}
+      style={{ background, cornerRadius: 12 }}
       gestureRecognizers={tap}
     >
-      <Text fontSize={15} fontWeight="semibold" color={colors.text}>
+      <Text fontSize={15} fontWeight="semibold" color={text}>
         {label}
       </Text>
     </View>
   );
 };
 
-const colorsOf = (tone: Tone) => {
+const colorsOf = (tone: Tone, colors: Palette) => {
   if (tone === "PRIMARY") {
-    return { background: COLORS.ACCENT, text: COLORS.WHITE };
+    return { background: colors.ACCENT, text: colors.WHITE };
   }
   if (tone === "PLAIN") {
-    return { background: COLORS.LINE, text: COLORS.INK };
+    return { background: colors.LINE, text: colors.INK };
   }
   return assertUnreachable(tone);
 };
