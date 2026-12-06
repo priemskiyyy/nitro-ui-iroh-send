@@ -10,6 +10,7 @@ export const TRANSFER = z.object({
   id: z.string().min(1),
   direction: z.enum(["INCOMING", "OUTGOING"]),
   peer: z.string(),
+  peerName: z.string(),
   name: z.string(),
   size: z.number().int().nonnegative(),
   mimeType: z.string(),
@@ -27,7 +28,15 @@ export const TRANSFER = z.object({
   bytes: z.number().int().nonnegative(),
   bytesPerSecond: z.number().int().nonnegative(),
   path: z.string().nullable(),
-  milliseconds: z.number().int().nonnegative().nullable(),
+  movingMilliseconds: z.number().int().nonnegative(),
+  movedBytes: z.number().int().nonnegative(),
+  drops: z.number().int().nonnegative(),
 });
 
 export const TRANSFERS = z.array(TRANSFER);
+
+/** A file the native side copied in from a picker, or wrote for a test. */
+export const PICKED_FILE = z.object({
+  path: z.string().min(1),
+  mimeType: z.string(),
+});

@@ -5,5 +5,8 @@ export { IrohSend } from "./IrohSend.nitro";
 export { NativeNode } from "./NativeNode.nitro";
 export type { ObservableValue } from "./ObservableValue";
 export type { Phone } from "./Phone";
+export type { PickedFile } from "./PickedFile";
+export type { PickKind } from "./PickKind";
+export type { SaveDestination } from "./SaveDestination";
 export type { Direction, Transfer, TransferState } from "./Transfer";
 export { useObserved } from "./useObserved";
