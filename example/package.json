@@ -14,16 +14,16 @@
     "test:android": "nitro-ui test --platform android"
   },
   "dependencies": {
-    "nitro-ui-cli": "0.3.0",
-    "nitro-ui-core": "0.3.0",
+    "nitro-ui-cli": "0.4.0",
+    "nitro-ui-core": "0.4.0",
     "nitro-ui-iroh-send": "workspace:*",
-    "nitro-ui-renderer": "0.3.0",
+    "nitro-ui-renderer": "0.4.0",
     "react": "19.3.0",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/react": "19.3.0",
-    "nitro-ui-harness": "0.3.0",
+    "nitro-ui-harness": "0.4.0",
     "typescript": "7.0.2"
   }
 }

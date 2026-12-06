@@ -6,7 +6,7 @@ Read the README first: it says what each folder holds and how to build and test.
 
 Run what covers the change before calling it done:
 
-- Rust: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`. After changing the crate, `scripts/build-ios.sh` and `scripts/build-android.sh`, since the module links the built libraries, not the source. After changing the C header, delete `example/.nitro/build`, or Xcode builds against stale precompiled modules.
+- Rust: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`. After changing the crate, `scripts/build-ios.sh` and `scripts/build-android.sh`, since the module links the built libraries, not the source. After changing the C header, delete `example/.nitro/build`, or Xcode builds against stale precompiled modules. After upgrading NitroUI, delete `example/.nitro/build` and `example/.nitro/android` too: their caches keep compiling the old version's native code, and the Android app crashes at launch.
 - TypeScript: `pnpm typecheck`, `pnpm lint`, `pnpm format:check` from the root. After changing a `.nitro.ts` spec, `pnpm exec nitro-ui prepare` in `example/` generates the bindings again.
 - Native: run the in-app tests on a simulator (`cd example && pnpm test --device <UDID>`) and on an emulator (`pnpm test:android --device <serial>`).
 - A new test has to fail first: break the code it covers and watch it fail.

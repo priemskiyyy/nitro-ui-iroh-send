@@ -3,7 +3,7 @@
 Phones nearby send each other videos and files directly, with no server and no account: found through the system's own DNS-SD, linked over [iroh](https://iroh.computer), and moved with [iroh-blobs](https://github.com/n0-computer/iroh-blobs), which checks every chunk against the file's BLAKE3 hash as it lands and picks up after a drop, for [NitroUI](https://nitro-ui.com) apps on iOS and Android. An iPhone and an Android phone send to each other as two of a kind do.
 
 > [!WARNING]
-> An experiment, not meant for apps in production. It's for NitroUI 0.3 on iOS and Android, and NitroUI itself is in alpha. Anyone on the same network sees a phone's name and can offer it files, which arrive only once accepted.
+> An experiment, not meant for apps in production. It's for NitroUI 0.4 on iOS and Android, and NitroUI itself is in alpha. Anyone on the same network sees a phone's name and can offer it files, which arrive only once accepted.
 
 ## Using it
 

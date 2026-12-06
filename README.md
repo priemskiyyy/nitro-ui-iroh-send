@@ -3,7 +3,7 @@
 AirDrop between an iPhone and an Android phone, more or less. Open the app on both, tap the other phone, and the video or file goes straight across the Wi-Fi: no server, no account, no cable, no upload. The bytes move with [iroh-blobs](https://github.com/n0-computer/iroh-blobs), which checks every chunk against the file's [BLAKE3](https://github.com/BLAKE3-team/BLAKE3) hash as it lands and, after a dropped link or a killed app, asks only for what's missing. The link is [iroh](https://iroh.computer), Rust peer-to-peer over QUIC; the views are [NitroUI](https://nitro-ui.com)'s, native on iOS and Android.
 
 > [!WARNING]
-> An experiment, not meant for apps in production. It's for NitroUI 0.3 on iOS and Android, and NitroUI itself is in alpha. Anyone on the same network sees a phone's name and can offer it files: nothing is received until it's accepted, but the sender's name is whatever the sender says it is.
+> An experiment, not meant for apps in production. It's for NitroUI 0.4 on iOS and Android, and NitroUI itself is in alpha. Anyone on the same network sees a phone's name and can offer it files: nothing is received until it's accepted, but the sender's name is whatever the sender says it is.
 
 ## What's peer to peer, exactly
 
