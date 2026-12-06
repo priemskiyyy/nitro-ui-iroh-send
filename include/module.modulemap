@@ -1,0 +1,4 @@
+module IrohSendCore {
+  header "iroh_send_core.h"
+  export *
+}
