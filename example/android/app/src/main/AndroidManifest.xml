@@ -1,0 +1,15 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- iroh's sockets. Network service discovery goes through the system's own daemon, which needs no permission. -->
+  <uses-permission android:name="android.permission.INTERNET" />
+  <application android:label="@string/app_name" android:theme="@style/NitroUITheme">
+    <!-- Lets simpleperf profile a Release build, to see where a frame's time goes. -->
+    <profileable android:shell="true" />
+    <!-- Portrait only, as on iOS: the board and the note are laid out for it. -->
+    <activity android:name=".MainActivity" android:enableOnBackInvokedCallback="true" android:exported="true" android:launchMode="singleTask" android:screenOrientation="portrait">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>
+    </activity>
+  </application>
+</manifest>
