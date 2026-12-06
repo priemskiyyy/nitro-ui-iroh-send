@@ -73,18 +73,21 @@ final class Node {
     iroh_send_node_network_changed(pointer)
   }
 
-  func send(peer: String, path: String, mimeType: String, sender: String) -> String {
+  func send(peer: String, peerName: String, path: String, mimeType: String, sender: String) -> String {
     guard let pointer else {
       return ""
     }
     return Self.withBytes(of: peer) { peerBytes in
-      Self.withBytes(of: path) { pathBytes in
-        Self.withBytes(of: mimeType) { mimeTypeBytes in
-          Self.withBytes(of: sender) { senderBytes in
-            iroh_send_node_send(
-              pointer, peerBytes.baseAddress, peerBytes.count, pathBytes.baseAddress, pathBytes.count,
-              mimeTypeBytes.baseAddress, mimeTypeBytes.count, senderBytes.baseAddress, senderBytes.count
-            ).consumed()
+      Self.withBytes(of: peerName) { peerNameBytes in
+        Self.withBytes(of: path) { pathBytes in
+          Self.withBytes(of: mimeType) { mimeTypeBytes in
+            Self.withBytes(of: sender) { senderBytes in
+              iroh_send_node_send(
+                pointer, peerBytes.baseAddress, peerBytes.count, peerNameBytes.baseAddress, peerNameBytes.count,
+                pathBytes.baseAddress, pathBytes.count, mimeTypeBytes.baseAddress, mimeTypeBytes.count,
+                senderBytes.baseAddress, senderBytes.count
+              ).consumed()
+            }
           }
         }
       }

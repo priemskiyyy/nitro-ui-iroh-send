@@ -15,15 +15,16 @@ final class HybridNativeNode: HybridNativeNodeSpec {
   private var browser: ServiceBrowser?
   private var nearby: [NearbyPhone] = []
   private var foregroundObserver: (any NSObjectProtocol)?
+  private let keepAwake = KeepAwake()
 
-  init(name: String, onChange: any Callback<Change, Void>) throws {
+  init(name: String, folderName: String, onChange: any Callback<Change, Void>) throws {
     self.name = name
     self.onChange = onChange
     // Application Support is kept across launches and updates, so a transfer cut by the app being killed picks up
     // again. It's left out of backups: a half-received video has no place in iCloud.
     var folder = try FileManager.default.url(
       for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
-    ).appendingPathComponent("IrohSend", isDirectory: true)
+    ).appendingPathComponent(folderName, isDirectory: true)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     var values = URLResourceValues()
     values.isExcludedFromBackup = true
@@ -33,7 +34,6 @@ final class HybridNativeNode: HybridNativeNodeSpec {
     node = try Node(folder: folder.path, listener: listener)
     try super.init()
     listener.onEvent = { [weak self] event in self?.hear(event) }
-    Self.deleteEmptyFolders(in: folder.appendingPathComponent("outgoing", isDirectory: true))
     advertise()
     browse()
     // iOS suspends the app in the background and may reclaim its sockets, and the Wi-Fi may have changed meanwhile,
@@ -63,8 +63,57 @@ final class HybridNativeNode: HybridNativeNodeSpec {
     advertise()
   }
 
-  func send(peer: String, path: String, mimeType: String) throws -> String {
-    try openNode().send(peer: peer, path: path, mimeType: mimeType, sender: name)
+  func send(peer: String, peerName: String, path: String, mimeType: String) throws -> String {
+    try openNode().send(peer: peer, peerName: peerName, path: path, mimeType: mimeType, sender: name)
+  }
+
+  func pick(kind: PickKind) throws -> any Promise<String> {
+    _ = try openNode()
+    guard let root = try keyWindow().rootViewController else {
+      throw RuntimeError("The app's window shows nothing to present a picker from.")
+    }
+    let folder = try outgoingFolder()
+    let promise = Promise_swift__String.pending()
+    let onPicked: @Sendable (Result<PickedFile?, any Error>) -> Void = { result in
+      DispatchQueue.main.async {
+        let json = result.flatMap { picked in
+          Result { try picked.map(Self.json) ?? "" }
+        }
+        if (try? json.get()) == "" {
+          try? FileManager.default.removeItem(at: folder)
+        }
+        promise.settle(with: json)
+      }
+    }
+    if kind == .video {
+      VideoPicker(folder: folder, onPicked: onPicked).present(from: root.topmost)
+      return promise
+    }
+    if kind == .file {
+      DocumentPicker(folder: folder, onPicked: onPicked).present(from: root.topmost)
+      return promise
+    }
+    throw RuntimeError("There's no picker for \(kind).")
+  }
+
+  func save(path: String, mimeType: String) throws -> any Promise<SaveDestination> {
+    _ = try openNode()
+    let url = URL(fileURLWithPath: path).standardizedFileURL
+    // Only what the node received leaves its folder this way.
+    let received = folder.appendingPathComponent("received", isDirectory: true).standardizedFileURL.path + "/"
+    guard url.path.hasPrefix(received), FileManager.default.fileExists(atPath: url.path) else {
+      throw RuntimeError("There's no received file at \(path) to save.")
+    }
+    let promise = Promise___IrohSend__SaveDestination.pending()
+    FileSaver.save(url, mimeType: mimeType) { result in
+      DispatchQueue.main.async { promise.settle(with: result) }
+    }
+    return promise
+  }
+
+  func setKeepAwake(isAwake: Bool) throws {
+    _ = try openNode()
+    keepAwake.set(isAwake)
   }
 
   func accept(id: String) throws -> Bool {
@@ -110,6 +159,7 @@ final class HybridNativeNode: HybridNativeNodeSpec {
       NotificationCenter.default.removeObserver(foregroundObserver)
     }
     foregroundObserver = nil
+    keepAwake.stop()
     browser?.stop()
     browser = nil
     advertiser.stop()
@@ -125,7 +175,8 @@ final class HybridNativeNode: HybridNativeNodeSpec {
     return node
   }
 
-  /// A new folder of the node's for a file to send, which the node deletes once the transfer ends.
+  /// A new folder of the node's for a file to send. The node deletes the file once the transfer ends, and the folder,
+  /// with anything picked and never sent, when it opens next.
   private func outgoingFolder() throws -> URL {
     let url = folder.appendingPathComponent("outgoing/\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
@@ -192,13 +243,5 @@ final class HybridNativeNode: HybridNativeNodeSpec {
 
   private static func json(_ value: some Encodable) throws -> String {
     String(decoding: try JSONEncoder().encode(value), as: UTF8.self)
-  }
-
-  /// Deletes the folders files to send were in, once the node has deleted the files.
-  private static func deleteEmptyFolders(in folder: URL) {
-    let children = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
-    for child in children where (try? FileManager.default.contentsOfDirectory(atPath: child.path))?.isEmpty == true {
-      try? FileManager.default.removeItem(at: child)
-    }
   }
 }

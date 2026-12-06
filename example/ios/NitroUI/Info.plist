@@ -16,6 +16,12 @@
 		<string>_nitroui._tcp</string>
 		<string>_irohsend._udp</string>
 	</array>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Save videos and photos sent from phones nearby into Photos.</string>
+	<key>UIFileSharingEnabled</key>
+	<true/>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<true/>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Find nearby phones to send files to and receive them from, and NitroUI dev servers.</string>
 	<key>UIApplicationSceneManifest</key>

@@ -7,7 +7,8 @@ enum TestFile {
     FileManager.default.createFile(atPath: url.path, contents: nil)
     let handle = try FileHandle(forWritingTo: url)
     defer { try? handle.close() }
-    var state: UInt64 = 0x9e37_79b9_7f4a_7c15
+    // A seed of its own, so that no two test files are the same blob: the store would take the second for the first.
+    var state = UInt64.random(in: 1...UInt64.max)
     var buffer = [UInt64](repeating: 0, count: 1024 * 1024 / 8)
     for _ in 0..<megabytes {
       for index in buffer.indices {
