@@ -1,0 +1,21 @@
+{
+  "name": "nitro-ui-iroh-send-workspace",
+  "private": true,
+  "description": "Files sent between phones nearby over iroh-blobs: the Rust core, the Nitro module and a demo app",
+  "license": "MIT",
+  "packageManager": "pnpm@10.33.0",
+  "scripts": {
+    "build:ios": "scripts/build-ios.sh",
+    "typecheck": "tsc --noEmit -p package && pnpm --filter nitro-ui-iroh-send-example typecheck",
+    "lint": "eslint --max-warnings=0 .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.16.0",
+    "prettier": "3.10.2",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.74.0"
+  }
+}

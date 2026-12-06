@@ -1,0 +1,4 @@
+# The Nitro module, and an app that uses it. The Rust crate is at the root.
+packages:
+  - package
+  - example

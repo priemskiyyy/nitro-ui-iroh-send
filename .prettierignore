@@ -1,0 +1,10 @@
+target/
+.nitro/
+nitrogen/
+Frameworks/
+example/ios/
+example/.agents/
+example/.agent-device*/
+pnpm-lock.yaml
+# Written by scripts/third-party-notices.mjs, with licence texts as their crates ship them.
+package/THIRD-PARTY-NOTICES.md
