@@ -116,9 +116,6 @@ class HybridNativeNode(
 
   override fun forget(id: String): Boolean = NodeCore.forget(openNode(), id.utf8())
 
-  override fun addPeer(id: String, addresses: String): Boolean =
-    NodeCore.addPeer(openNode(), id.utf8(), addresses.utf8())
-
   override fun writeTestFile(megabytes: Double): Promise<String> {
     openNode()
     require(megabytes > 0 && megabytes % 1.0 == 0.0 && megabytes <= Int.MAX_VALUE) {

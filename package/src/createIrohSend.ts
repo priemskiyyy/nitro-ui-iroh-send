@@ -168,9 +168,6 @@ export const createIrohSend = ({
     },
     /** Takes a transfer that's over off the list, deleting what it received unless it was saved. */
     forget: (id: string) => getNative().forget(id),
-    /** Links a phone discovery can't see, such as an emulator, by its id and `ip:port` addresses. */
-    addPeer: (id: string, addresses: string) =>
-      getNative().addPeer(id, addresses),
     /** Writes a file of `megabytes` that don't repeat, to send in tests and measurements. */
     writeTestFile: async (megabytes: number): Promise<PickedFile> => ({
       path: await getNative().writeTestFile(megabytes),

@@ -132,10 +132,6 @@ final class HybridNativeNode: HybridNativeNodeSpec {
     try openNode().forget(id: id)
   }
 
-  func addPeer(id: String, addresses: String) throws -> Bool {
-    try openNode().addPeer(id: id, addresses: addresses)
-  }
-
   func writeTestFile(megabytes: Double) throws -> any Promise<String> {
     _ = try openNode()
     guard let megabytes = Int(exactly: megabytes), megabytes > 0 else {

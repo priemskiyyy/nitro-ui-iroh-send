@@ -21,8 +21,9 @@ export declare class NativeNode extends HybridObject {
   getNearby(): string;
 
   /**
-   * Every transfer, the newest first, as JSON: `[{ id, direction, peer, name, size, mimeType, sender, state, bytes,
-   * bytesPerSecond, path, milliseconds }]`. `onChange` isn't called for the transfers again until this is.
+   * Every transfer, the newest first, as JSON: `[{ id, direction, peer, peerName, name, size, mimeType, sender, state,
+   * bytes, bytesPerSecond, path, movingMilliseconds, movedBytes, drops }]`. `onChange` isn't called for the transfers
+   * again until this is.
    */
   getTransfers(): string;
 
@@ -69,13 +70,6 @@ export declare class NativeNode extends HybridObject {
 
   /** Takes a transfer that's over off the list, deleting what it received unless it was saved elsewhere. */
   forget(id: string): boolean;
-
-  /**
-   * Tells the node where a phone that discovery can't see is, such as an emulator behind a network of its own: `id`
-   * is its endpoint id and `addresses` its `ip:port` pairs, separated by commas. Returns false if either doesn't
-   * parse.
-   */
-  addPeer(id: string, addresses: string): boolean;
 
   /**
    * Writes a file of `megabytes` megabytes that don't repeat, nor match any other test file's, for sending in tests

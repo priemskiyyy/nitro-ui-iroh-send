@@ -5,7 +5,7 @@
  *
  * @example
  * ```ts
- * const stop = board.cards.subscribe(() => console.log(Object.keys(board.cards.get()).length));
+ * const stop = node.transfers.subscribe(() => console.log(node.transfers.get().length));
  * ```
  */
 export type ObservableValue<TValue> = {
