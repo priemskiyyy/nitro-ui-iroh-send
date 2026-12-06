@@ -5,3 +5,6 @@
 //! file by its BLAKE3 hash and checks every 16 KiB of it as it streams, so a transfer cut halfway picks up from what
 //! reached the disk, and data that doesn't match the hash is never saved. Swift and Kotlin drive it through the C
 //! functions in [`abi`], and pass on the phones the platform's own service discovery finds.
+
+mod records;
+mod transfer;
