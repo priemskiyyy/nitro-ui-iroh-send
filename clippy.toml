@@ -1,0 +1,2 @@
+# Product names, not code: without them the doc_markdown lint asks for backticks around each.
+doc-valid-idents = ["NitroUI", "UIKit", ".."]
