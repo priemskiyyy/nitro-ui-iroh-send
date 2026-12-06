@@ -45,9 +45,9 @@ export declare class NativeNode extends HybridObject {
 
   /**
    * Moves the received file at `path` out of the node's folder to where the phone keeps such files: a video or a
-   * photo into Photos on iOS and Movies on Android, anything else into Files on iOS and Downloads on Android. Asks
-   * for permission to add to Photos the first time. Rejects if the file can't be saved, and then leaves it where it
-   * is.
+   * photo into Photos on iOS, and into Movies or Pictures on Android, anything else into Files on iOS and Downloads
+   * on Android. iOS asks for permission to add to Photos the first time; Android 9 and older, which need a storage
+   * permission for this, aren't supported. Rejects if the file can't be saved, and then leaves it where it is.
    */
   save(path: string, mimeType: string): Promise<SaveDestination>;
 

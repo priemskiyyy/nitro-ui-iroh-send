@@ -7,6 +7,7 @@ const DESTINATION_NAMES = {
   PHOTOS: "Photos",
   FILES: "Files",
   MOVIES: "Movies",
+  PICTURES: "Pictures",
   DOWNLOADS: "Downloads",
 } satisfies Record<SaveDestination, string>;
 

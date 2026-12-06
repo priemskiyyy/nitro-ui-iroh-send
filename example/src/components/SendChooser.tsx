@@ -69,9 +69,13 @@ const SendChooser: React.FunctionComponent<SendChooserProps> = ({
           Tap a phone to send it
         </Text>
       </View>
-      <View layout={{ padding: 6 }} gestureRecognizers={clear}>
-        <Text fontSize={20} color={COLORS.INK_SOFT}>
-          ✕
+      {/* A fixed box the glyph stretches across: measured on its own, Android gives it a hair less than it draws and ellipsizes it. */}
+      <View
+        layout={{ width: 36, height: 36, justifyContent: "center" }}
+        gestureRecognizers={clear}
+      >
+        <Text fontSize={24} textAlign="center" color={COLORS.INK_SOFT}>
+          ×
         </Text>
       </View>
     </View>
