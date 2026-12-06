@@ -1,0 +1,29 @@
+{
+  "name": "nitro-ui-iroh-send-example",
+  "private": true,
+  "description": "Phones sending each other files nearby, peer to peer",
+  "type": "module",
+  "scripts": {
+    "postinstall": "nitro-ui prepare",
+    "start": "nitro-ui start",
+    "ios": "nitro-ui ios",
+    "android": "nitro-ui android",
+    "device": "node scripts/device.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "nitro-ui test --platform ios",
+    "test:android": "nitro-ui test --platform android"
+  },
+  "dependencies": {
+    "nitro-ui-cli": "0.3.0",
+    "nitro-ui-core": "0.3.0",
+    "nitro-ui-iroh-send": "workspace:*",
+    "nitro-ui-renderer": "0.3.0",
+    "react": "19.3.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.0",
+    "nitro-ui-harness": "0.3.0",
+    "typescript": "7.0.2"
+  }
+}

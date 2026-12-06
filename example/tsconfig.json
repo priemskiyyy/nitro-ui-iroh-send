@@ -1,0 +1,16 @@
+{
+  "extends": "nitro-ui-cli/tsconfig.json",
+  // exactOptionalPropertyTypes stays off: NitroUI ships its TypeScript sources, and they don't pass it.
+  "compilerOptions": {
+    "noUncheckedIndexedAccess": true,
+    "noImplicitReturns": true,
+    "noImplicitOverride": true,
+    "noPropertyAccessFromIndexSignature": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "allowUnreachableCode": false,
+    "useUnknownInCatchVariables": true,
+    "paths": { "*": ["./src/*"] }
+  },
+  "include": ["src", "__tests__"]
+}
