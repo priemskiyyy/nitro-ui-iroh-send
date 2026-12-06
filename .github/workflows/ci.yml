@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust:
+    name: Sending, dropping, picking up and refusing, formatted, linted and tested
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test --locked
+
+  apple:
+    name: The library, the module, the demo and the npm package
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios, aarch64-apple-ios-sim, x86_64-apple-ios
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+      # NitroUI's CLI, which the demo's install runs to generate the module's bindings, is a Bun program.
+      - uses: oven-sh/setup-bun@v2
+      - run: pnpm install --frozen-lockfile
+      - run: scripts/build-ios.sh
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm format:check
+      - name: The notices list every crate the library links
+        run: node scripts/third-party-notices.mjs && git diff --exit-code package/THIRD-PARTY-NOTICES.md
+      # The in-app tests need a simulator with NitroUI's toolchain, so they run locally: pnpm test in example/.
+      - name: The npm package's contents
+        working-directory: package
+        run: npm pack --dry-run --ignore-scripts
+
+  android:
+    name: The Android libraries, and the demo built with the module
+    # NitroUI's CLI and its JavaScript compilers are set up for macOS, as on the machines the demo is built on.
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android, x86_64-linux-android
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - run: pnpm install --frozen-lockfile
+      - run: scripts/build-android.sh
+      # Building the demo compiles the module's Kotlin and its JNI bridge, and links the bridge and the Rust library
+      # into NitroUI's runtime, where a missing symbol fails the build. The in-app tests need a phone or an emulator,
+      # so they run locally: pnpm test:android in example/.
+      - name: The demo, for arm64 phones
+        working-directory: example
+        run: pnpm exec nitro-ui android --build-only --abi arm64-v8a
