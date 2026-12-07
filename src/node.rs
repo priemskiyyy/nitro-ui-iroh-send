@@ -106,6 +106,9 @@ pub(crate) struct Shared {
     listener: Listener,
     /// Whether the listener was told of a change that hasn't been pulled yet.
     is_pull_due: AtomicBool,
+    /// Whether the node is closing, which shuts the store down under the transfers' tasks: what fails then is no fault
+    /// of the transfers, which pick up when a node opens the folder again.
+    is_closing: AtomicBool,
     last_progress_notice: Mutex<Instant>,
     last_id: Mutex<u64>,
 }
@@ -255,8 +258,11 @@ impl Shared {
     }
 
     /// Ends a transfer, stops its task, and lets go of what it holds: the blob, which the next garbage collection
-    /// deletes, and the sender's copy of the file.
-    pub(crate) fn end(&self, id: &str, state: State) {
+    /// deletes, and the sender's copy of the file. Returns false if it was over already, or the node is closing.
+    pub(crate) fn end(&self, id: &str, state: State) -> bool {
+        if self.is_closing.load(Ordering::SeqCst) {
+            return false;
+        }
         let Some((direction, path)) = self
             .update(id, |transfer| {
                 if transfer.state.is_finished() {
@@ -273,7 +279,7 @@ impl Shared {
             })
             .flatten()
         else {
-            return;
+            return false;
         };
         self.save_records();
         self.changed();
@@ -284,6 +290,19 @@ impl Shared {
         let tag = tag_name(direction, id);
         self.runtime.spawn(async move {
             let _ = store.tags().delete(tag).await;
+        });
+        true
+    }
+
+    /// Tells `peer` that this phone gave up on the transfer of `hash`, on a task of its own, so that ending the
+    /// transfer, which stops the task that was moving it, doesn't stop the telling.
+    pub(crate) fn tell_cancelled(self: &Arc<Self>, peer: EndpointId, hash: Hash) {
+        let shared = Arc::clone(self);
+        self.runtime.spawn(async move {
+            let mut address = shared.peer_address(peer);
+            if let Some(connection) = send::dial(&shared, &mut address, offer::ALPN, CANCEL_ATTEMPTS).await {
+                let _ = offer::request(&connection, &Request::Cancel { hash }).await;
+            }
         });
     }
 
@@ -427,6 +446,7 @@ impl Node {
             peers: Mutex::default(),
             listener,
             is_pull_due: AtomicBool::new(false),
+            is_closing: AtomicBool::new(false),
             last_progress_notice: Mutex::new(Instant::now()),
             last_id: Mutex::new(0),
         });
@@ -605,13 +625,7 @@ impl Node {
         let (Some(hash), State::Transferring | State::Paused) = (hash, state) else {
             return true;
         };
-        let shared = Arc::clone(shared);
-        self.runtime.spawn(async move {
-            let mut address = shared.peer_address(peer);
-            if let Some(connection) = send::dial(&shared, &mut address, offer::ALPN, CANCEL_ATTEMPTS).await {
-                let _ = offer::request(&connection, &Request::Cancel { hash }).await;
-            }
-        });
+        shared.tell_cancelled(peer, hash);
         true
     }
 
@@ -646,6 +660,7 @@ impl Node {
             shared,
             router,
         } = self;
+        shared.is_closing.store(true, Ordering::SeqCst);
         runtime.block_on(async {
             let _ = router.shutdown().await;
             let _ = shared.store.shutdown().await;

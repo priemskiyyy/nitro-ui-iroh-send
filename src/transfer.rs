@@ -35,7 +35,8 @@ pub(crate) enum State {
     Done,
     Declined,
     Cancelled,
-    /// The other phone couldn't be reached with the offer, or sent data that didn't match the hash.
+    /// The other phone couldn't be reached with the offer or sent data that didn't match the hash, or this phone
+    /// couldn't write what arrived.
     Failed,
 }
 

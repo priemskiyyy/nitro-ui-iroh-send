@@ -1513,6 +1513,7 @@ dependencies = [
  "iroh",
  "iroh-blobs",
  "irpc",
+ "libc",
  "n0-future",
  "ndk-context",
  "serde",

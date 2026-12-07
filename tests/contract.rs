@@ -4,7 +4,7 @@
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::ptr;
 use std::time::{Duration, Instant};
 
@@ -386,10 +386,69 @@ fn the_time_a_transfer_was_paused_counts_in_neither_its_time_nor_its_speed() {
     assert_eq!(number_of(&arrived, "drops"), 1);
 }
 
-/// Where the receiving phone of the next test, in a process of its own, finds its folder and the sender.
+/// Where a receiving phone in a process of its own finds its folder and the sender.
 const RECEIVER_FOLDER: &str = "IROH_SEND_RECEIVER_FOLDER";
 const SENDER_ID: &str = "IROH_SEND_SENDER_ID";
 const SENDER_ADDRESS: &str = "IROH_SEND_SENDER_ADDRESS";
+
+/// A receiving phone's process, killed when it's dropped, so that a test that fails leaves none running.
+struct ReceivingPhone(Child);
+
+impl Drop for ReceivingPhone {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// Starts the receiving phone `test` in a process of its own, in `folder`, and returns it with its id and address,
+/// once it says them.
+fn start_receiving_phone(test: &str, folder: &Path, sender: &Node) -> (ReceivingPhone, String, String) {
+    let process = ReceivingPhone(
+        Command::new(std::env::current_exe().expect("the test binary"))
+            .args([test, "--exact", "--ignored", "--nocapture"])
+            .env(RECEIVER_FOLDER, folder)
+            .env(SENDER_ID, sender.id())
+            .env(SENDER_ADDRESS, sender.loopback())
+            .stdout(Stdio::null())
+            .spawn()
+            .expect("the receiving phone starts"),
+    );
+    let address_file = folder.join("address");
+    let deadline = Instant::now() + STEP_TIMEOUT;
+    loop {
+        if let Some((id, address)) = fs::read_to_string(&address_file).ok().and_then(|text| {
+            text.split_once(' ')
+                .map(|(id, address)| (id.to_owned(), address.to_owned()))
+        }) {
+            return (process, id, address);
+        }
+        assert!(Instant::now() < deadline, "the receiving phone never said where it is");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// The receiving phone's side of `start_receiving_phone`: opens a node, says where it is, and accepts the first offer.
+/// None when the test runs on its own, not started by another.
+fn open_receiving_phone() -> Option<(Node, PathBuf)> {
+    let (Ok(folder), Ok(sender_id), Ok(sender_address)) = (
+        std::env::var(RECEIVER_FOLDER),
+        std::env::var(SENDER_ID),
+        std::env::var(SENDER_ADDRESS),
+    ) else {
+        return None;
+    };
+    let folder = PathBuf::from(folder);
+    let receiver = Node::open(&folder);
+    receiver.meet_at(&sender_id, &sender_address);
+    let address = format!("{} {}", receiver.id(), receiver.loopback());
+    let temporary = folder.join("address.tmp");
+    fs::write(&temporary, address).expect("written");
+    fs::rename(&temporary, folder.join("address")).expect("renamed");
+    let offer = receiver.wait_for_state("INCOMING", "OFFERED");
+    assert!(receiver.accept(offer["id"].as_str().expect("an id")));
+    Some((receiver, folder))
+}
 
 #[test]
 fn a_receiver_killed_and_back_before_the_sender_noticed_counts_as_a_drop_and_its_absence_as_no_time() {
@@ -398,26 +457,7 @@ fn a_receiver_killed_and_back_before_the_sender_noticed_counts_as_a_drop_and_its
     let receiver_folder = folder.join("receiver");
     // A process of its own, so that it dies as an app the system kills does, without closing its connections: the
     // sender hears nothing until the idle timeout, seconds later.
-    let mut receiver_process = Command::new(std::env::current_exe().expect("the test binary"))
-        .args(["receiving_phone", "--exact", "--ignored", "--nocapture"])
-        .env(RECEIVER_FOLDER, &receiver_folder)
-        .env(SENDER_ID, sender.id())
-        .env(SENDER_ADDRESS, sender.loopback())
-        .stdout(Stdio::null())
-        .spawn()
-        .expect("the receiving phone starts");
-    let address_file = receiver_folder.join("address");
-    let deadline = Instant::now() + STEP_TIMEOUT;
-    let (id, address) = loop {
-        if let Some((id, address)) = fs::read_to_string(&address_file).ok().and_then(|text| {
-            text.split_once(' ')
-                .map(|(id, address)| (id.to_owned(), address.to_owned()))
-        }) {
-            break (id, address);
-        }
-        assert!(Instant::now() < deadline, "the receiving phone never said where it is");
-        std::thread::sleep(Duration::from_millis(5));
-    };
+    let (mut receiver_process, id, address) = start_receiving_phone("receiving_phone", &receiver_folder, &sender);
     sender.meet_at(&id, &address);
     let size = 1024 * MEGABYTE;
     let copy = folder.join("big.bin");
@@ -427,8 +467,8 @@ fn a_receiver_killed_and_back_before_the_sender_noticed_counts_as_a_drop_and_its
     sender.wait_for_state("OUTGOING", "TRANSFERRING");
     let accepted_at = Instant::now();
     sender.wait_for("a quarter of the file", |transfer| bytes_of(transfer) >= size / 4);
-    receiver_process.kill().expect("killed");
-    receiver_process.wait().expect("ended");
+    receiver_process.0.kill().expect("killed");
+    receiver_process.0.wait().expect("ended");
     let absence = Duration::from_secs(2);
     std::thread::sleep(absence);
     let receiver = Node::open(&receiver_folder);
@@ -456,21 +496,79 @@ fn a_receiver_killed_and_back_before_the_sender_noticed_counts_as_a_drop_and_its
 #[test]
 #[ignore = "run by a_receiver_killed_and_back_before_the_sender_noticed_counts_as_a_drop_and_its_absence_as_no_time"]
 fn receiving_phone() {
-    let (Ok(folder), Ok(sender_id), Ok(sender_address)) = (
-        std::env::var(RECEIVER_FOLDER),
-        std::env::var(SENDER_ID),
-        std::env::var(SENDER_ADDRESS),
-    ) else {
+    let Some(_receiver) = open_receiving_phone() else {
         return;
     };
-    let receiver = Node::open(Path::new(&folder));
-    receiver.meet_at(&sender_id, &sender_address);
-    let address = format!("{} {}", receiver.id(), receiver.loopback());
-    let temporary = Path::new(&folder).join("address.tmp");
-    fs::write(&temporary, address).expect("written");
-    fs::rename(&temporary, Path::new(&folder).join("address")).expect("renamed");
-    let offer = receiver.wait_for_state("INCOMING", "OFFERED");
-    assert!(receiver.accept(offer["id"].as_str().expect("an id")));
+    loop {
+        std::thread::sleep(Duration::from_secs(1));
+    }
+}
+
+/// The most a file the receiving phone of the next test writes may hold, as if its disk filled up there.
+const ROOM: u64 = 32 * MEGABYTE;
+
+#[test]
+fn a_receiver_whose_disk_fills_up_fails_the_transfer_and_the_sender_lets_its_copy_go() {
+    let folder = Folder::new("out-of-room");
+    let sender = Node::open(&folder.join("sender"));
+    let receiver_folder = folder.join("receiver");
+    let (mut receiver_process, id, address) =
+        start_receiving_phone("receiving_phone_with_little_room", &receiver_folder, &sender);
+    sender.meet_at(&id, &address);
+    let copy = folder.join("big.bin");
+    write_file(&copy, 4 * ROOM);
+
+    sender.send_to(&id, &copy);
+    let ended_file = receiver_folder.join("ended");
+    let deadline = Instant::now() + STEP_TIMEOUT;
+    let ended = loop {
+        if let Ok(state) = fs::read_to_string(&ended_file) {
+            break state;
+        }
+        if let Ok(Some(status)) = receiver_process.0.try_wait() {
+            panic!("the receiving phone ended without the transfer ending: {status}");
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the transfer never ended on the receiving phone"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    assert_eq!(
+        ended, "FAILED",
+        "a full disk fails the transfer rather than waiting for room forever"
+    );
+    sender.wait_for_state("OUTGOING", "CANCELLED");
+    wait_until_deleted(&copy);
+}
+
+/// The receiving phone of the test above, which can't write a file past `ROOM`.
+#[test]
+#[ignore = "run by a_receiver_whose_disk_fills_up_fails_the_transfer_and_the_sender_lets_its_copy_go"]
+fn receiving_phone_with_little_room() {
+    if std::env::var(RECEIVER_FOLDER).is_err() {
+        return;
+    }
+    // A write past the limit then fails as one to a full disk does, rather than killing the process.
+    // SAFETY: ignoring a signal installs no handler, and no other thread is changing signal dispositions.
+    unsafe { libc::signal(libc::SIGXFSZ, libc::SIG_IGN) };
+    let limit = libc::rlimit {
+        rlim_cur: ROOM,
+        rlim_max: libc::RLIM_INFINITY,
+    };
+    // SAFETY: a valid limit, which outlives the call.
+    assert_eq!(unsafe { libc::setrlimit(libc::RLIMIT_FSIZE, &raw const limit) }, 0);
+    let Some((receiver, folder)) = open_receiving_phone() else {
+        return;
+    };
+    let ended = receiver.wait_for("the transfer ended", |transfer| {
+        transfer["direction"] == "INCOMING"
+            && transfer["state"] != "OFFERED"
+            && transfer["state"] != "TRANSFERRING"
+            && transfer["state"] != "PAUSED"
+    });
+    fs::write(folder.join("ended"), ended["state"].as_str().expect("a state")).expect("written");
+    // Stays open, so the receiver can tell the sender, until the test that started it ends it.
     loop {
         std::thread::sleep(Duration::from_secs(1));
     }
@@ -590,6 +688,8 @@ fn a_file_changed_after_it_was_offered_never_arrives() {
         "nothing past the changed byte arrived"
     );
     assert!(!folder.join("receiver/received").join(id).exists());
+    sender.wait_for_state("OUTGOING", "CANCELLED");
+    wait_until_deleted(&copy);
 }
 
 #[test]
@@ -645,4 +745,34 @@ fn a_transfer_the_sender_cancelled_while_the_receiving_app_was_closed_ends_as_ca
     });
     assert_eq!(ended["state"], "CANCELLED", "the receiver says what happened: {ended}");
     wait_until_deleted(&copy);
+}
+
+#[test]
+fn a_transfer_accepted_as_the_receiving_app_closes_picks_up_when_it_opens_again() {
+    let folder = Folder::new("closed-as-accepted");
+    let sender = Node::open(&folder.join("sender"));
+    let mut receiver = Node::open(&folder.join("receiver"));
+    sender.meet(&receiver);
+    receiver.meet(&sender);
+    let size = 256 * MEGABYTE;
+    let copy = folder.join("big.bin");
+    write_file(&copy, size);
+
+    sender.send(&receiver, &copy);
+    let offer = receiver.wait_for_state("INCOMING", "OFFERED");
+    assert!(receiver.accept(offer["id"].as_str().expect("an id")));
+    // Closed at once, while the fetch is starting: closing shuts the store down under it.
+    drop(receiver);
+    receiver = Node::open(&folder.join("receiver"));
+    assert!(
+        receiver
+            .transfers()
+            .iter()
+            .any(|transfer| transfer["direction"] == "INCOMING"),
+        "the transfer is picked up, not given up as the app closed"
+    );
+    receiver.meet(&sender);
+
+    receiver.wait_for_state("INCOMING", "DONE");
+    sender.wait_for_state("OUTGOING", "DONE");
 }

@@ -36,6 +36,8 @@ enum Fetched {
     Withdrawn,
     /// The sender sent data that didn't match the hash, more than it offered, or nothing at all for it.
     Refused,
+    /// What arrived couldn't be written: the disk is full, most likely.
+    Unwritable,
 }
 
 pub(crate) async fn receive(shared: Arc<Shared>, id: String, peer: EndpointId, hash: Hash, file: FileInfo) {
@@ -49,8 +51,11 @@ pub(crate) async fn receive(shared: Arc<Shared>, id: String, peer: EndpointId, h
     loop {
         match fetch(&shared, &id, &mut address, hash, file.size).await {
             Fetched::Whole => break,
-            Fetched::Refused => {
-                shared.end(&id, State::Failed);
+            // The sender would otherwise wait for this phone to come back for the rest, however long it took.
+            Fetched::Refused | Fetched::Unwritable => {
+                if shared.end(&id, State::Failed) {
+                    shared.tell_cancelled(peer, hash);
+                }
                 return;
             }
             Fetched::Withdrawn => {
@@ -116,9 +121,13 @@ async fn fetch(
     Fetched::Cut
 }
 
-/// How a fetch that went wrong ended. Only a sender with nothing valid to send ends the transfer; anything else is the
-/// link, and worth dialing again.
+/// How a fetch that went wrong ended. A sender with nothing valid to send, or a disk that takes no more, ends the
+/// transfer; anything else is the link, and worth dialing again.
 fn failure_of(error: &GetError, connection: &Connection) -> Fetched {
+    // Dialing again would only fill the disk up to the same byte.
+    if matches!(error, GetError::LocalFailure { .. }) {
+        return Fetched::Unwritable;
+    }
     // A sender that isn't sending this phone the file closes the connection as it comes in, which the error carries
     // only when it came from reading or writing a stream, and the connection always.
     let code = error.iroh_error_code().or_else(|| match connection.close_reason() {

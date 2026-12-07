@@ -45,8 +45,12 @@ pub(crate) async fn send(shared: Arc<Shared>, id: String, peer: EndpointId, path
     // stream and withdraws the offer.
     match offer::request(&connection, &Request::Offer { hash, file }).await {
         Ok(Reply::Accept) => shared.accepted(&id),
-        Ok(Reply::Decline) => shared.end(&id, State::Declined),
-        Ok(Reply::Acknowledge) | Err(_) => shared.end(&id, State::Failed),
+        Ok(Reply::Decline) => {
+            shared.end(&id, State::Declined);
+        }
+        Ok(Reply::Acknowledge) | Err(_) => {
+            shared.end(&id, State::Failed);
+        }
     }
 }
 

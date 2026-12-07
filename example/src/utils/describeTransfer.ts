@@ -32,7 +32,7 @@ export const describeTransfer = (transfer: Transfer): string => {
     return "Cancelled";
   }
   if (state === "FAILED") {
-    return "Failed: out of reach, or the data didn't match";
+    return "Failed: out of reach, out of space, or the data didn't match";
   }
   return assertUnreachable(state);
 };
