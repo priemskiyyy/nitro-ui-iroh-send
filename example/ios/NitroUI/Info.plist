@@ -17,13 +17,13 @@
 		<string>_irohsend._udp</string>
 	</array>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>Save videos and photos sent from phones nearby into Photos.</string>
+	<string>Saves videos and photos that phones nearby send you into Photos.</string>
 	<key>UIFileSharingEnabled</key>
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Find nearby phones to send files to and receive them from, and NitroUI dev servers.</string>
+	<string>Finds phones nearby with Iroh Send open, to send them files and receive theirs.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

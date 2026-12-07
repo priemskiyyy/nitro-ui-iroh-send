@@ -1,8 +1,9 @@
 // Builds the app in Release for a connected iPhone, signed with your Apple developer team, then
 // installs and opens it. NitroUI's CLI runs apps on simulators only.
 //
-//   pnpm device <team ID> [device ID]
+//   pnpm device <team ID> [device ID] [--no-launch]
 //
+// --no-launch installs it without opening it, for a phone someone is using.
 // The team ID is in Xcode under Settings, Accounts, or at developer.apple.com/account. Without a
 // device ID, the iPhone that's connected is used, and `xcrun devicectl list devices` lists them. The
 // app's bundle identifier gets the team ID at its end, as an identifier is registered to one team.
@@ -69,9 +70,12 @@ const chosenDevice = (given) => {
   return process.exit(1);
 };
 
-const [team, given] = process.argv.slice(2);
+const NO_LAUNCH = "--no-launch";
+const commandLine = process.argv.slice(2);
+const isLaunching = !commandLine.includes(NO_LAUNCH);
+const [team, given] = commandLine.filter((argument) => argument !== NO_LAUNCH);
 if (team === undefined) {
-  console.error("Usage: pnpm device <team ID> [device ID]");
+  console.error(`Usage: pnpm device <team ID> [device ID] [${NO_LAUNCH}]`);
   process.exit(1);
 }
 const device = chosenDevice(given);
@@ -115,13 +119,15 @@ run(
   device,
   join(products, app)
 );
-run(
-  "xcrun",
-  "devicectl",
-  "device",
-  "process",
-  "launch",
-  "--device",
-  device,
-  bundle
-);
+if (isLaunching) {
+  run(
+    "xcrun",
+    "devicectl",
+    "device",
+    "process",
+    "launch",
+    "--device",
+    device,
+    bundle
+  );
+}

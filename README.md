@@ -62,7 +62,7 @@ A transfer has an `id`, a `direction`, the other phone's `peerName`, the file's 
 
 Neither phone moves files in the background for long, as this is an app, not a system service:
 
-- **While a transfer is under way, the screen stays on**, on both phones: `isIdleTimerDisabled` on iOS, `FLAG_KEEP_SCREEN_ON` on Android. A phone left alone mid-transfer doesn't lock on its own.
+- **While a transfer is under way, the screen stays on**, on both phones: `isIdleTimerDisabled` on iOS, `FLAG_KEEP_SCREEN_ON` on Android. A phone left alone mid-transfer doesn't lock on its own. Nor does one with an offer still unanswered or a transfer paused for the other phone: it stays on until the transfer ends or someone cancels it.
 - **Leaving the app** on iOS asks for the background time iOS gives an app that leaves mid-task, about half a minute; then iOS suspends it. On Android the app goes on until the system freezes it, which is soon on recent versions; there's no foreground service, which would need a notification and a permission of its own.
 - **Either way the transfer pauses**, the other phone says it's waiting, and it picks up where it stopped when the app comes back, or on its next launch if it was killed.
 
@@ -114,7 +114,7 @@ pnpm typecheck && pnpm lint && pnpm format:check
 cd example
 pnpm ios --device <UDID> --release   # builds the demo and opens it on that simulator
 pnpm test --device <UDID>            # the module's tests, inside the demo on that simulator
-pnpm device <team ID>                # a Release build on the iPhone connected by cable
+pnpm device <team ID>                # a Release build on the iPhone connected by cable; --no-launch to only install it
 ```
 
 And for Android:
