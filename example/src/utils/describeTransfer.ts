@@ -3,6 +3,7 @@ import type { Transfer } from "nitro-ui-iroh-send";
 import { assertUnreachable } from "utils/assertUnreachable";
 import { describeDone } from "utils/describeDone";
 import { formatBytes } from "utils/formatBytes";
+import { formatTimeLeft } from "utils/formatTimeLeft";
 
 /** A transfer's state in a line. */
 export const describeTransfer = (transfer: Transfer): string => {
@@ -17,7 +18,10 @@ export const describeTransfer = (transfer: Transfer): string => {
       : `${formatBytes(size)} · waiting for ${peerName} to accept`;
   }
   if (state === "TRANSFERRING") {
-    return `${progress} · ${formatBytes(bytesPerSecond)}/s`;
+    const speed = `${formatBytes(bytesPerSecond)}/s`;
+    return bytesPerSecond === 0
+      ? `${progress} · ${speed}`
+      : `${progress} · ${speed} · ${formatTimeLeft((size - bytes) / bytesPerSecond)}`;
   }
   if (state === "PAUSED") {
     return `Paused at ${progress} · waiting for ${peerName}`;
