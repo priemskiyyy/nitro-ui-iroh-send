@@ -18,13 +18,16 @@ export const describeTransfer = (transfer: Transfer): string => {
       : `${formatBytes(size)} · waiting for ${peerName} to accept`;
   }
   if (state === "TRANSFERRING") {
-    const speed = `${formatBytes(bytesPerSecond)}/s`;
+    // No speed yet, or none since the link went quiet: the bytes alone say so.
     return bytesPerSecond === 0
-      ? `${progress} · ${speed}`
-      : `${progress} · ${speed} · ${formatTimeLeft((size - bytes) / bytesPerSecond)}`;
+      ? progress
+      : `${progress} · ${formatBytes(bytesPerSecond)}/s · ${formatTimeLeft((size - bytes) / bytesPerSecond)}`;
   }
   if (state === "PAUSED") {
-    return `Paused at ${progress} · waiting for ${peerName}`;
+    // A sender closed and opened again knows how far the receiver got only once it asks for the rest.
+    return bytes === 0
+      ? `Paused · waiting for ${peerName}`
+      : `Paused at ${progress} · waiting for ${peerName}`;
   }
   if (state === "DONE") {
     return describeDone(transfer);

@@ -38,6 +38,10 @@ const GC_INTERVAL: Duration = Duration::from_secs(10);
 /// The least time between two progress notices, so the UI hears a few times a second, not for every 16 KiB.
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
 
+/// How often the UI hears of transfers under way when no bytes move, so a link that went quiet shows no speed within
+/// a second or two of the speed's window, not only once the idle timeout gives up on it.
+const QUIET_NOTICE_INTERVAL: Duration = Duration::from_secs(1);
+
 /// How long closing waits for the runtime's tasks to stop.
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(2);
 
@@ -199,17 +203,20 @@ impl Shared {
         }
     }
 
-    /// The receiver started fetching what it lacks of a file being sent. If another fetch is still being served, its
-    /// link died unnoticed: the receiver was killed, or lost the link, and came back before the idle timeout.
-    pub(crate) fn fetch_started(&self, id: &str) {
+    /// The receiver started fetching what it lacks of a file being sent, which starts at `from`: what it had already
+    /// didn't move now, even if this app was closed and forgot how far it got. If another fetch is still being served,
+    /// its link died unnoticed: the receiver was killed, or lost the link, and came back before the idle timeout.
+    pub(crate) fn fetch_started(&self, id: &str, from: u64) {
         let is_changed = self.update(id, |transfer| {
             transfer.fetches += 1;
             if transfer.state == State::Paused {
+                transfer.rebase(from.min(transfer.file.size));
                 transfer.resume();
                 return true;
             }
             if transfer.state == State::Transferring && transfer.fetches > 1 {
                 transfer.pause();
+                transfer.rebase(from.min(transfer.file.size));
                 transfer.resume();
                 return true;
             }
@@ -468,6 +475,7 @@ impl Node {
             let _context = runtime.enter();
             runtime.spawn(provider::watch(Arc::clone(&shared), messages));
             runtime.spawn(watch_addresses(Arc::clone(&shared)));
+            runtime.spawn(watch_quiet_links(Arc::clone(&shared)));
             Router::builder(endpoint)
                 .accept(iroh_blobs::ALPN, BlobsProtocol::new(&store, Some(events)))
                 .accept(offer::ALPN, OfferProtocol(Arc::clone(&shared)))
@@ -781,6 +789,21 @@ async fn bind(secret_key: SecretKey) -> io::Result<Endpoint> {
         .bind()
         .await
         .map_err(io::Error::other)
+}
+
+/// Tells the listener of the transfers under way every second, bytes moving or not: a link that died is noticed only
+/// at the idle timeout, and until then nothing else would tell the UI that the speed it shows is gone.
+async fn watch_quiet_links(shared: Arc<Shared>) {
+    let mut ticks = tokio::time::interval(QUIET_NOTICE_INTERVAL);
+    loop {
+        ticks.tick().await;
+        let is_moving = lock(&shared.transfers)
+            .iter()
+            .any(|transfer| transfer.state == State::Transferring);
+        if is_moving {
+            shared.changed();
+        }
+    }
 }
 
 /// Tells the listener whenever the endpoint's addresses change, as they do when a phone joins another network.

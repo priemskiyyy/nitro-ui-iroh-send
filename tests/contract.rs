@@ -1,15 +1,17 @@
 //! The C functions' contract, as Swift and Kotlin use it: two nodes on this machine, linked over loopback as service
 //! discovery would link two phones, sending files to each other.
 
+use std::ffi::c_void;
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::ptr;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use iroh_send_core::{
-    IrohSendNode, IrohSendString, iroh_send_node_accept, iroh_send_node_add_peer, iroh_send_node_cancel,
+    IrohSendEvent, IrohSendNode, IrohSendString, iroh_send_node_accept, iroh_send_node_add_peer, iroh_send_node_cancel,
     iroh_send_node_create, iroh_send_node_decline, iroh_send_node_destroy, iroh_send_node_id, iroh_send_node_port,
     iroh_send_node_send, iroh_send_node_transfers, iroh_send_string_free,
 };
@@ -28,6 +30,17 @@ impl Node {
         let folder = folder.to_str().expect("a UTF-8 path");
         // SAFETY: the folder's bytes outlive the call, and there's no listener.
         let node = unsafe { iroh_send_node_create(folder.as_ptr(), folder.len(), None, ptr::null_mut()) };
+        assert!(!node.is_null(), "the node opens");
+        Self(node)
+    }
+
+    /// A node that counts in `told` the times it tells its listener the transfers changed. `told` has to outlive it.
+    fn open_counting(folder: &Path, told: &AtomicUsize) -> Self {
+        let folder = folder.to_str().expect("a UTF-8 path");
+        let context = ptr::from_ref(told).cast_mut().cast::<c_void>();
+        // SAFETY: the folder's bytes outlive the call, and the counter the node and its threads.
+        let node =
+            unsafe { iroh_send_node_create(folder.as_ptr(), folder.len(), Some(count_transfer_changes), context) };
         assert!(!node.is_null(), "the node opens");
         Self(node)
     }
@@ -492,9 +505,53 @@ fn a_receiver_killed_and_back_before_the_sender_noticed_counts_as_a_drop_and_its
     );
 }
 
-/// The receiving phone of the test above, in a process of its own, which that test kills.
 #[test]
-#[ignore = "run by a_receiver_killed_and_back_before_the_sender_noticed_counts_as_a_drop_and_its_absence_as_no_time"]
+fn a_transfer_whose_link_went_quiet_tells_the_app_so_before_the_link_is_given_up_on() {
+    let folder = Folder::new("quiet-link");
+    let told = AtomicUsize::new(0);
+    let sender = Node::open_counting(&folder.join("sender"), &told);
+    let (mut receiver_process, id, address) =
+        start_receiving_phone("receiving_phone", &folder.join("receiver"), &sender);
+    sender.meet_at(&id, &address);
+    let size = 1024 * MEGABYTE;
+    let copy = folder.join("big.bin");
+    write_file(&copy, size);
+
+    sender.send_to(&id, &copy);
+    sender.wait_for_state("OUTGOING", "TRANSFERRING");
+    sender.wait_for("a quarter of the file", |transfer| bytes_of(transfer) >= size / 4);
+    receiver_process.0.kill().expect("killed");
+    receiver_process.0.wait().expect("ended");
+    // Past the speed's window, so that what was still on its way when the receiver died has landed.
+    std::thread::sleep(Duration::from_millis(2200));
+    sender.transfers();
+    let before = told.load(Ordering::SeqCst);
+    std::thread::sleep(Duration::from_millis(1300));
+
+    let quiet = sender.wait_for("the transfer", |transfer| transfer["direction"] == "OUTGOING");
+    assert_eq!(
+        quiet["state"], "TRANSFERRING",
+        "the idle timeout hasn't given up on the link yet: {quiet}"
+    );
+    assert_eq!(number_of(&quiet, "bytesPerSecond"), 0, "nothing moved for seconds");
+    assert!(
+        told.load(Ordering::SeqCst) > before,
+        "the app was told, so it stops showing the speed it had before the link went quiet"
+    );
+}
+
+/// Counts the times a node tells its listener the transfers changed, in the `AtomicUsize` that `context` points to.
+unsafe extern "C" fn count_transfer_changes(context: *mut c_void, event: IrohSendEvent) {
+    if event == IrohSendEvent::Transfers {
+        // SAFETY: the context is the counter `Node::open_counting` was given, which outlives the node.
+        let told = unsafe { &*context.cast::<AtomicUsize>() };
+        told.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+/// The receiving phone of the tests above, in a process of its own, which they kill.
+#[test]
+#[ignore = "run by the tests that kill a receiving phone"]
 fn receiving_phone() {
     let Some(_receiver) = open_receiving_phone() else {
         return;
@@ -651,7 +708,13 @@ fn a_transfer_picks_up_where_it_stopped_after_the_sending_app_is_closed_halfway(
         &original,
         Path::new(arrived["path"].as_str().expect("a path"))
     ));
-    sender.wait_for_state("OUTGOING", "DONE");
+    let sent = sender.wait_for_state("OUTGOING", "DONE");
+    let moved = sent["movedBytes"].as_u64().expect("moved bytes");
+    // A chunk group the receiver had only part of goes again, so a little more than what it lacked may cross.
+    assert!(
+        moved <= size - bytes_of(&paused) + MEGABYTE,
+        "the sender counts what it sent after opening again, not what the receiver had already: {moved} bytes"
+    );
     wait_until_deleted(&copy);
 }
 

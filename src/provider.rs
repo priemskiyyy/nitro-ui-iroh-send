@@ -26,6 +26,19 @@ pub(crate) async fn watch(shared: Arc<Shared>, mut messages: mpsc::Receiver<Prov
                 connections.remove(&message.inner.connection_id);
             }
             ProviderMessage::GetRequestReceived(message) => {
+                // The receiver asks for what it lacks, so it has the file up to where its first range starts. With
+                // nothing asked for, it has the whole file.
+                // The closure stands in for ChunkNum::to_bytes, which can't be named: ChunkNum is bao-tree's, and
+                // iroh-blobs doesn't re-export it.
+                #[allow(clippy::redundant_closure_for_method_calls)]
+                let from = message
+                    .inner
+                    .request
+                    .ranges
+                    .iter()
+                    .next()
+                    .and_then(|ranges| ranges.boundaries().first())
+                    .map_or(u64::MAX, |chunk| chunk.to_bytes());
                 let id = connections
                     .get(&message.inner.connection_id)
                     .and_then(|peer| shared.find(*peer, message.inner.request.hash, Direction::Outgoing));
@@ -34,7 +47,7 @@ pub(crate) async fn watch(shared: Arc<Shared>, mut messages: mpsc::Receiver<Prov
                     .send(id.as_ref().map(|_| ()).ok_or(AbortReason::Permission))
                     .await;
                 if let Some(id) = id {
-                    tokio::spawn(follow(Arc::clone(&shared), id, message.rx));
+                    tokio::spawn(follow(Arc::clone(&shared), id, from, message.rx));
                 }
             }
             // The event mask asks for none of these: fetching several files at once, pushing, observing and
@@ -52,15 +65,15 @@ pub(crate) async fn watch(shared: Arc<Shared>, mut messages: mpsc::Receiver<Prov
     }
 }
 
-/// Follows one fetch of a file being sent: its progress, and whether it was cut.
-async fn follow(shared: Arc<Shared>, id: String, mut updates: irpc::channel::mpsc::Receiver<RequestUpdate>) {
+/// Follows one fetch of a file being sent, which starts at `from`: its progress, and whether it was cut.
+async fn follow(shared: Arc<Shared>, id: String, from: u64, mut updates: irpc::channel::mpsc::Receiver<RequestUpdate>) {
     let mut is_started = false;
     let mut is_completed = false;
     while let Ok(Some(update)) = updates.recv().await {
         match update {
             RequestUpdate::Started(_) => {
                 is_started = true;
-                shared.fetch_started(&id);
+                shared.fetch_started(&id, from);
             }
             RequestUpdate::Progress(progress) => shared.progress(&id, progress.end_offset),
             // A completed fetch ends with the receiver saying it has the whole file, which ends the transfer.

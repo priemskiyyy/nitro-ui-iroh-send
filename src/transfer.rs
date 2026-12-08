@@ -12,6 +12,9 @@ use tokio::task::AbortHandle;
 
 /// How far back the speed looks: long enough to smooth Wi-Fi's bursts, short enough to show a stall within seconds.
 const SPEED_WINDOW: Duration = Duration::from_secs(2);
+/// Samples closer together than this say how fast the send buffer filled, not the link: right after a transfer starts
+/// or picks up, two of them microseconds apart read as gigabytes a second.
+const SPEED_MIN_SPAN: Duration = Duration::from_millis(500);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -191,7 +194,7 @@ impl Transfer {
         }
     }
 
-    /// Bytes a second over the last two seconds, or 0 when nothing moved in them.
+    /// Bytes a second over the last two seconds, or 0 when nothing moved in them or they span too little to tell.
     fn bytes_per_second(&self) -> u64 {
         if self.state != State::Transferring {
             return 0;
@@ -201,10 +204,11 @@ impl Transfer {
         else {
             return 0;
         };
-        let elapsed = last_time.duration_since(*first_time).as_secs_f64();
-        if elapsed <= 0.0 || Instant::now().duration_since(*last_time) > SPEED_WINDOW {
+        let elapsed = last_time.duration_since(*first_time);
+        if elapsed < SPEED_MIN_SPAN || Instant::now().duration_since(*last_time) > SPEED_WINDOW {
             return 0;
         }
+        let elapsed = elapsed.as_secs_f64();
         // Truncating to whole bytes a second loses nothing anyone would see.
         #[allow(
             clippy::cast_precision_loss,
