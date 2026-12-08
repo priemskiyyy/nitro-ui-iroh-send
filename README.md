@@ -81,7 +81,9 @@ Release builds.
 
 - **Size.** The Rust core built alone as a stripped shared library, which is roughly what an app gains: 4.2 MB on iOS arm64 (2.5 MB compressed) and 5.8 MB on Android arm64 (3.1 MB). The static libraries in the package are bigger, as the linker hasn't dropped what's unused yet.
 - **Between two simulators on one Mac**, over loopback: a 200 MB file in about 2 s, 100 to 180 MB/s. That's the code's ceiling, hashing and disk included, not the radio's.
-- **On an iPhone 17 and a Galaxy A14**, Release builds, a 2 GB file: **still to measure**, each way, on Wi-Fi and on a hotspot, with the time to find each other, the time to pick up after a drop, peak memory and app size.
+- **On a Galaxy A14 alone**, over loopback with the sender and the receiver on the one phone: 200 MiB in about 4 s, 49 to 56 MB/s, hashed beforehand in 0.75 s. That's the phone's ceiling, some twenty times what its Wi-Fi carried below. Built for speed rather than size, it's 70 to 84 MB/s, for 1 MB more: not worth it while the radio sets the pace.
+- **From a Galaxy A14 to an iPhone 17 over home Wi-Fi**: 210 MB in 73 s, 2.9 MB/s. The Galaxy was on the 2.4 GHz band at the edge of the router's range, at −86 dBm and a 13 to 19 Mbit/s link, where plain TCP to a Mac carried 0.2 to 0.8 MB/s.
+- **On an iPhone 17 and a Galaxy A14 with a good link**, near the router or on a hotspot, a 2 GB file: **still to measure**, each way, with the time to find each other, the time to pick up after a drop, peak memory and app size.
 
 ## The demo
 

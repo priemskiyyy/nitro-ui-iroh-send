@@ -45,8 +45,9 @@ debug = false
 opt-level = 3
 
 [profile.release]
-# Built for size, as every app carries the library. On a Mac, opt-level 3 moves bytes some 10 to 15% faster over
-# loopback; whether a phone's Wi-Fi or its CPU sets the speed is for the phones to show.
+# Built for size, as every app carries the library. On a Galaxy A14, opt-level 3 moves bytes over loopback some 55%
+# faster, 70 to 84 MB/s against 49 to 56, for 1 MB more; but the same phone's Wi-Fi carried 3 MB/s at most, so the
+# radio sets the speed, not the CPU.
 opt-level = "z"
 lto = "fat"
 codegen-units = 1
